@@ -9,7 +9,7 @@ pub struct Document { pub id:i64,pub name:String }
 #[derive(Debug,Serialize,Clone)]
 pub struct Source { pub document_name:String,pub chunk_ordinal:i64,pub excerpt:String }
 #[derive(Debug,Serialize)]
-pub struct Workflow { pub id:i64,pub name:String,pub instructions:String }
+pub struct Workflow { pub id:i64,pub name:String,pub instructions:String,pub steps:Vec<String> }
 #[derive(Debug,Serialize)]
 pub struct Run { pub id:i64,pub workflow_id:i64,pub status:String,pub output:String }
 
@@ -77,14 +77,34 @@ impl Store {
   let rows=s.query_map([id],|r|Ok(Source{document_name:r.get(0)?,chunk_ordinal:r.get(1)?,excerpt:r.get(2)?}))?;
   Ok(rows.collect::<rusqlite::Result<_>>()?)
  }
- pub fn create_workflow(&self,name:&str,instructions:&str)->Result<i64>{
-  validate(name,120)?;validate(instructions,2000)?;
-  self.0.execute("INSERT INTO workflows(name,instructions) VALUES(?1,?2)",params![name,instructions])?;Ok(self.0.last_insert_rowid())
+ pub fn create_workflow(&mut self,name:&str,instructions:&str)->Result<i64>{
+  self.create_workflow_steps(name,&[instructions.to_owned(),"Review the draft against evidence and correct unsupported claims.".to_owned()])
+ }
+ pub fn create_workflow_steps(&mut self,name:&str,steps:&[String])->Result<i64>{
+  validate(name,120)?;
+  if !(1..=4).contains(&steps.len()){return Err(Error::Invalid("Workflow requires 1–4 steps"))}
+  for step in steps {validate(step,1200)?;}
+  let tx=self.0.transaction()?;
+  tx.execute("INSERT INTO workflows(name,instructions) VALUES(?1,?2)",params![name,steps[0]])?;
+  let id=tx.last_insert_rowid();
+  for (i,step) in steps.iter().enumerate(){tx.execute("INSERT INTO workflow_steps(workflow_id,ordinal,instructions) VALUES(?1,?2,?3)",params![id,i as i64+1,step])?;}
+  tx.commit()?;Ok(id)
+ }
+ pub fn record_workflow_step(&self,run:i64,ordinal:i64,output:&str)->Result<()>{
+  validate(output,16000)?;
+  self.0.execute("INSERT INTO workflow_run_steps(run_id,ordinal,output) VALUES(?1,?2,?3)",params![run,ordinal,output])?;Ok(())
+ }
+ pub fn workflow_step_outputs(&self,run:i64)->Result<Vec<String>>{
+  let mut s=self.0.prepare("SELECT output FROM workflow_run_steps WHERE run_id=?1 ORDER BY ordinal")?;
+  let rows=s.query_map([run],|r|r.get(0))?;Ok(rows.collect::<rusqlite::Result<_>>()?)
  }
  pub fn workflows(&self)->Result<Vec<Workflow>>{
   let mut s=self.0.prepare("SELECT id,name,instructions FROM workflows ORDER BY id DESC LIMIT 100")?;
-  let rows=s.query_map([],|r|Ok(Workflow{id:r.get(0)?,name:r.get(1)?,instructions:r.get(2)?}))?;
-  Ok(rows.collect::<rusqlite::Result<_>>()?)
+  let rows=s.query_map([],|r|Ok(Workflow{id:r.get(0)?,name:r.get(1)?,instructions:r.get(2)?,steps:vec![]}))?;
+  let mut workflows=rows.collect::<rusqlite::Result<Vec<_>>>()?;
+  let mut step=self.0.prepare("SELECT instructions FROM workflow_steps WHERE workflow_id=?1 ORDER BY ordinal")?;
+  for w in &mut workflows{w.steps=step.query_map([w.id],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;}
+  Ok(workflows)
  }
  pub fn begin_run(&self,id:i64)->Result<i64>{
   self.0.execute("INSERT INTO workflow_runs(workflow_id,status) VALUES(?1,'running')",[id])?;Ok(self.0.last_insert_rowid())

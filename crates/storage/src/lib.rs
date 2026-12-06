@@ -47,12 +47,16 @@ impl Store {
                 tx.execute_batch(include_str!("../../../migrations/001_initial.sql"))?;
                 
             }
-            1 | 2 => {}
+            1 | 2 | 3 => {}
             _ => return Err(Error::FutureSchema),
         }
         if version < 2 {
             tx.execute_batch(include_str!("../../../migrations/002_runtime.sql"))?;
             tx.pragma_update(None, "user_version", 2)?;
+        }
+        if version < 3 {
+            tx.execute_batch(include_str!("../../../migrations/003_agents.sql"))?;
+            tx.pragma_update(None,"user_version",3)?;
         }
         tx.commit()?;
         Ok(Self(conn))
@@ -138,3 +142,5 @@ mod tests {
 }
 
 pub mod runtime;
+
+pub mod agents;

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod runtime;
 mod document_worker;
+mod agent;
 use localmind_storage::{Conversation, Message, Store};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -40,11 +41,12 @@ fn main() {
             std::fs::create_dir_all(&dir)?;
             let store=Store::open(&dir.join("workspace.sqlite"))?;
             store.interrupt_runs()?;
+            store.interrupt_agent_runs()?;
             app.manage(Mutex::new(store));
             app.manage(runtime::Runtime::new());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info,runtime::engine_status,runtime::list_models,runtime::import_model,runtime::remove_model,runtime::list_documents,runtime::import_document,runtime::delete_document,runtime::search_documents,runtime::message_sources,runtime::list_workflows,runtime::create_workflow,runtime::list_runs,runtime::cancel_generation,runtime::generate_reply,runtime::run_workflow])
+        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info,runtime::engine_status,runtime::list_models,runtime::import_model,runtime::remove_model,runtime::list_documents,runtime::import_document,runtime::delete_document,runtime::search_documents,runtime::message_sources,runtime::list_workflows,runtime::create_workflow,runtime::list_runs,runtime::cancel_generation,runtime::generate_reply,runtime::run_workflow,runtime::workflow_step_outputs,agent::list_agents,agent::create_agent,agent::delete_agent,agent::list_agent_runs,agent::agent_steps,agent::run_agent])
         .run(tauri::generate_context!())
         .expect("LocalMind startup failed");
 }
