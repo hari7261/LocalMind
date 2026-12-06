@@ -30,7 +30,7 @@ impl Store{
   let integrity:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0))?;
   if integrity!="ok"{return Err(Error::Invalid("Backup integrity check failed"))}
   let version:i64=c.pragma_query_value(None,"user_version",|r|r.get(0))?;
-  if !(1..=3).contains(&version){return Err(Error::Invalid("Unsupported backup schema"))}
+  if !(1..=4).contains(&version){return Err(Error::Invalid("Unsupported backup schema"))}
   Ok(())
  }
 }

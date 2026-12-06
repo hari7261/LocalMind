@@ -27,7 +27,7 @@ export const runtime={
  deleteDocument:(id:number)=>invoke<void>('delete_document',{id}),
  search:(query:string)=>invoke<Source[]>('search_documents',{query}),
  sources:(id:number)=>invoke<Source[]>('message_sources',{id}),
- generate:(id:number,modelId:number,content:string,useKnowledge:boolean)=>invoke<number>('generate_reply',{id,modelId,content,useKnowledge}),
+ generate:(id:number,modelId:number,content:string,useKnowledge:boolean,embeddingModelId:number|null)=>invoke<number>('generate_reply',{id,modelId,content,useKnowledge,embeddingModelId}),
  cancel:()=>invoke<void>('cancel_generation'),
  workflows:()=>invoke<Workflow[]>('list_workflows'),
  createWorkflow:(name:string,steps:string[])=>invoke<number>('create_workflow',{name,steps}),
@@ -54,4 +54,11 @@ export const backup={
  list:()=>invoke<Backup[]>('list_backups'),
  verify:(name:string,password:string)=>invoke<void>('verify_backup',{name,password}),
  restore:(name:string,password:string)=>invoke<Backup>('restore_backup',{name,password}),
+};
+
+export type EmbeddingStatus={indexed:number;total:number};
+export const semantic={
+ index:(documentId:number,modelId:number)=>invoke<number>('index_document',{documentId,modelId}),
+ search:(modelId:number,query:string)=>invoke<Source[]>('hybrid_search',{modelId,query}),
+ status:(modelId:number)=>invoke<EmbeddingStatus>('embedding_status',{modelId}),
 };

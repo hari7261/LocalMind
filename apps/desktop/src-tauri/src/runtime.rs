@@ -17,7 +17,7 @@ impl Runtime {
 pub(crate) struct Lease<'a>{runtime:&'a Runtime,pub(crate) flag:Arc<AtomicBool>}
 impl Drop for Lease<'_>{fn drop(&mut self){if let Ok(mut lock)=self.runtime.active.lock(){*lock=None;}}}
 
-fn fingerprint(path:&Path)->Result<(i64,String),String>{
+pub(crate) fn fingerprint(path:&Path)->Result<(i64,String),String>{
  let mut f=File::open(path).map_err(|_|"Cannot open model file")?;
  let meta=f.metadata().map_err(|_|"Cannot inspect model")?;
  if !meta.is_file()||meta.len()<24||meta.len()>32*1024*1024*1024{return Err("Unsupported model size".into())}
@@ -112,14 +112,15 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
  Ok(answer)
 }
 #[derive(Serialize,Clone)] struct StreamChunk{conversation_id:i64,text:String}
-#[tauri::command] pub async fn generate_reply(app:AppHandle,id:i64,model_id:i64,content:String,use_knowledge:bool)->Result<i64,String>{
+#[tauri::command] pub async fn generate_reply(app:AppHandle,id:i64,model_id:i64,content:String,use_knowledge:bool,embedding_model_id:Option<i64>)->Result<i64,String>{
  if content.trim().is_empty()||content.chars().count()>1800{return Err("Prompt must contain 1–1800 characters".into())}
  tauri::async_runtime::spawn_blocking(move||{
   let runtime=app.state::<Runtime>();let lease=runtime.acquire()?;
   engine(&app)?;
+  let semantic_sources=if use_knowledge {if let Some(embedding_id)=embedding_model_id {Some(crate::semantic::retrieve(&app,embedding_id,&content,&lease.flag)?)} else {None}} else {None};
   let (model,history,sources)=with_store(app.state::<AppStore>(),|s|{
    let model=s.model(model_id)?;let history=s.messages(id)?.into_iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().map(|m|format!("{}: {}",m.role,m.content.chars().take(300).collect::<String>())).collect::<Vec<_>>().join("\n");
-   let sources=if use_knowledge{s.search_documents(&content)?}else{vec![]};s.append_user_message(id,&content)?;Ok((model,history,sources))
+   let sources=if let Some(found)=semantic_sources{found}else if use_knowledge{s.search_documents(&content)?}else{vec![]};s.append_user_message(id,&content)?;Ok((model,history,sources))
   })?;
   let _=app.emit("inference-status","Generating locally");
   let answer=generate_binary(&engine(&app)?,&model,&prompt(&history,&content,&sources,"Answer the request accurately."),&lease.flag,Some((app.clone(),id)))?;
