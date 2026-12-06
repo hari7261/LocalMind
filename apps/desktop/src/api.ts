@@ -47,3 +47,10 @@ export const agents={
  steps:(id:number)=>invoke<AgentStep[]>('agent_steps',{id}),
  run:(id:number,modelId:number,input:string)=>invoke<number>('run_agent',{id,modelId,input}),
 };
+
+export type Backup={name:string;bytes:number};
+export const backup={
+ create:(password:string)=>invoke<Backup>('create_backup',{password}),
+ list:()=>invoke<Backup[]>('list_backups'),
+ verify:(name:string,password:string)=>invoke<void>('verify_backup',{name,password}),
+};

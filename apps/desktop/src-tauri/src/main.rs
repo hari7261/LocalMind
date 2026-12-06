@@ -3,6 +3,7 @@ mod runtime;
 mod document_worker;
 mod agent;
 mod process_guard;
+mod backup;
 use localmind_storage::{Conversation, Message, Store};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -40,6 +41,9 @@ fn main() {
         .setup(|app| {
             let dir=app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            let lock=std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("workspace.lock"))?;
+            fs2::FileExt::try_lock_exclusive(&lock).map_err(|_|std::io::Error::new(std::io::ErrorKind::AlreadyExists,"LocalMind is already running"))?;
+            app.manage(lock);
             let store=Store::open(&dir.join("workspace.sqlite"))?;
             store.interrupt_runs()?;
             store.interrupt_agent_runs()?;
@@ -47,7 +51,7 @@ fn main() {
             app.manage(runtime::Runtime::new());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info,runtime::engine_status,runtime::list_models,runtime::import_model,runtime::remove_model,runtime::list_documents,runtime::import_document,runtime::delete_document,runtime::search_documents,runtime::message_sources,runtime::list_workflows,runtime::create_workflow,runtime::list_runs,runtime::cancel_generation,runtime::generate_reply,runtime::run_workflow,runtime::workflow_step_outputs,agent::list_agents,agent::create_agent,agent::delete_agent,agent::list_agent_runs,agent::agent_steps,agent::run_agent])
+        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info,runtime::engine_status,runtime::list_models,runtime::import_model,runtime::remove_model,runtime::list_documents,runtime::import_document,runtime::delete_document,runtime::search_documents,runtime::message_sources,runtime::list_workflows,runtime::create_workflow,runtime::list_runs,runtime::cancel_generation,runtime::generate_reply,runtime::run_workflow,runtime::workflow_step_outputs,agent::list_agents,agent::create_agent,agent::delete_agent,agent::list_agent_runs,agent::agent_steps,agent::run_agent,backup::create_backup,backup::list_backups,backup::verify_backup])
         .run(tauri::generate_context!())
         .expect("LocalMind startup failed");
 }
