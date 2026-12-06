@@ -1,6 +1,9 @@
 name: Installed offline desktop verification
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'validation/**'
   pull_request:
     paths:
       - 'apps/desktop/**'

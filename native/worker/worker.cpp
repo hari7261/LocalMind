@@ -113,7 +113,7 @@ int run(const std::string& path,int threads,bool embed){
  llama_backend_init();
  int result=0;
  {
-  auto mp=llama_model_default_params();mp.n_gpu_layers=0;mp.use_mmap=true;
+  auto mp=llama_model_default_params();mp.n_gpu_layers=0;mp.load_mode=LLAMA_LOAD_MODE_MMAP;
   std::unique_ptr<llama_model,decltype(&llama_model_free)> model(llama_model_load_from_file(path.c_str(),mp),llama_model_free);
   if(!model||(!embed&&(llama_model_has_encoder(model.get())||!llama_model_has_decoder(model.get())))){error("Cannot load supported decoder model");result=2;}
   else if(!emit(0,nullptr,0)){result=3;}
@@ -143,5 +143,5 @@ int wmain(int argc,wchar_t** argv){
  return run(path,std::clamp(_wtoi(argv[2]),1,4),argc==4&&std::wstring(argv[3])==L"--embed");
 }
 #else
-int main(int argc,char** argv){if(argc!=3)return 1;return run(argv[1],std::clamp(std::atoi(argv[2]),1,4),argc==4&&std::string(argv[3])=="--embed");}
+int main(int argc,char** argv){if(argc!=3&&argc!=4)return 1;return run(argv[1],std::clamp(std::atoi(argv[2]),1,4),argc==4&&std::string(argv[3])=="--embed");}
 #endif

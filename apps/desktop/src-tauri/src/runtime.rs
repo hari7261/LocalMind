@@ -96,10 +96,25 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
  let threads=std::thread::available_parallelism().map(|n|n.get().saturating_sub(1).clamp(1,4)).unwrap_or(1).to_string();
  let mut cmd=Command::new(binary);
  cmd.args(["-m",&model.path,"-f"]).arg(temp.path()).args(["-c","4096","-n","384","-t",&threads,"-ngl","0","--no-conversation","--no-display-prompt","--temp","0.2","--no-warmup"]);
- cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+ cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
  let mut child=crate::process_guard::Guard::spawn(&mut cmd,crate::process_guard::inference_budget()?)?;
  let out=child.child.stdout.take().ok_or("Missing inference output")?;
+ let mut stderr=child.child.stderr.take().ok_or("Missing inference diagnostics")?;
+ // Drain stderr independently so large backend logs cannot stall the smoke test.
+ let diagnostics=thread::spawn(move || -> std::io::Result<Vec<u8>> {
+  const LIMIT:usize=8192;
+  let mut tail=Vec::with_capacity(LIMIT);
+  let mut chunk=[0u8;4096];
+  loop {
+   let n=stderr.read(&mut chunk)?;
+   if n==0{break}
+   let excess=(tail.len()+n).saturating_sub(LIMIT);
+   if excess>0{tail.drain(..excess);}
+   tail.extend_from_slice(&chunk[..n]);
+  }
+  Ok(tail)
+ });
  let reader=thread::spawn(move||->std::io::Result<Vec<u8>>{
   let mut out=out.take(128*1024);let mut v=Vec::new();let mut buf=[0u8;4096];
   let mut last=Instant::now()-Duration::from_millis(100);
@@ -113,11 +128,14 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
  let result=loop{
   if flag.load(Ordering::SeqCst){break Err("Cancelled".to_string())}
   if start.elapsed()>Duration::from_secs(300){break Err("Inference timed out".to_string())}
-  match child.child.try_wait(){Ok(Some(s)) if s.success()=>break Ok(()),Ok(Some(_))=>break Err("Native inference failed; check model compatibility and memory".into()),Ok(None)=>thread::sleep(Duration::from_millis(50)),Err(_)=>break Err("Cannot monitor inference".into())}
+  match child.child.try_wait(){Ok(Some(s)) if s.success()=>break Ok(()),Ok(Some(s))=>break Err(format!("Native inference failed ({s})")),Ok(None)=>thread::sleep(Duration::from_millis(50)),Err(_)=>break Err("Cannot monitor inference".into())}
  };
  drop(child);
  let bytes=reader.join().map_err(|_|"Output reader failed")?.map_err(|_|"Cannot read inference output")?;
- result?;
+ let tail=diagnostics.join().ok().and_then(Result::ok).unwrap_or_default();
+ result.map_err(|error|{
+  if tail.is_empty(){error}else{format!("{error}: {}",String::from_utf8_lossy(&tail).trim())}
+ })?;
  if bytes.len()>=128*1024{return Err("Output limit exceeded".into())}
  let answer=String::from_utf8_lossy(&bytes).trim().trim_end_matches("<|im_end|>").trim().to_owned();
  if answer.is_empty()||answer.chars().count()>16000{return Err("Model returned empty or oversized output".into())}
