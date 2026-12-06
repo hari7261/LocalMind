@@ -1,10 +1,12 @@
 #include <jni.h>
+#include <ggml.h>
 #include <llama.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -61,7 +63,14 @@ bool generate(Run &run, const char *path, std::string question, int threads, int
     if (run.stopped()) {
         return true;
     }
-    std::call_once(backend, [] { llama_backend_init(); });
+    std::call_once(backend, [] {
+        llama_log_set([](ggml_log_level level, const char *message, void *) {
+            if (level >= GGML_LOG_LEVEL_WARN) {
+                std::fputs(message, stderr);
+            }
+        }, nullptr);
+        llama_backend_init();
+    });
     if (!model) {
         auto config = llama_model_default_params();
         config.n_gpu_layers = 0;
@@ -83,8 +92,7 @@ bool generate(Run &run, const char *path, std::string question, int threads, int
         question.replace(i, 2, "< |");
     }
     const std::string prompt =
-        "<|im_start|>system\nYou are LocalMind. Give concise, direct answers. "
-        "When answering from excerpts, cite their numbered references and say when they are insufficient."
+        "<|im_start|>system\nYou are LocalMind. Answer accurately and directly."
         "<|im_end|>\n<|im_start|>user\n" + question +
         "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
     const auto *vocab = llama_model_get_vocab(model.get());
