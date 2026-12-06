@@ -17,18 +17,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Test SQLite storage
-        run: cargo test -p localmind-storage
       - name: Install frontend dependencies
         working-directory: apps/desktop
         run: npm install --no-audit --no-fund
       - name: Type-check and build UI
         working-directory: apps/desktop
         run: npm run build
-      - name: Check desktop Rust code
-        run: cargo check -p localmind-desktop
-      - name: Test runtime validation
-        run: cargo test -p localmind-desktop
+      - name: Check all Rust workspace targets including tests
+        run: cargo check --workspace --all-targets
+      - name: Test all Rust workspace packages
+        run: cargo test --workspace
+      - name: Build desktop binary
+        run: cargo build -p localmind-desktop
       - name: Probe worker integrity restriction
         shell: pwsh
         run: ./scripts/test-worker-security.ps1
