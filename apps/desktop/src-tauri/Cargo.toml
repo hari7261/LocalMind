@@ -11,3 +11,22 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde.workspace = true
 localmind-storage = { path = "../../../crates/storage" }
+
+sha2 = "0.10"
+tempfile = "3"
+
+serde_json = "1"
+pdf-extract = "=0.12.1"
+calamine = "=0.39.0"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+roxmltree = "=0.21.2"
+
+fs2 = "0.4"
+aes-gcm = "0.10"
+argon2 = "0.5"
+rand = "0.8"
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation","Win32_Security","Win32_System_JobObjects","Win32_System_Threading","Win32_System_SystemInformation"] }
+windows = { version = "=0.62.2", features = ["Data_Pdf","Foundation","Foundation_Collections","Globalization","Graphics_Imaging","Media_Ocr","Storage_Streams","Win32_System_WinRT"] }

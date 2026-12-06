@@ -45,10 +45,26 @@ impl Store {
         match version {
             0 => {
                 tx.execute_batch(include_str!("../../../migrations/001_initial.sql"))?;
-                tx.pragma_update(None, "user_version", 1)?;
+                
             }
-            1 => {}
+            1 | 2 | 3 | 4 | 5 => {}
             _ => return Err(Error::FutureSchema),
+        }
+        if version < 2 {
+            tx.execute_batch(include_str!("../../../migrations/002_runtime.sql"))?;
+            tx.pragma_update(None, "user_version", 2)?;
+        }
+        if version < 3 {
+            tx.execute_batch(include_str!("../../../migrations/003_agents.sql"))?;
+            tx.pragma_update(None,"user_version",3)?;
+        }
+        if version < 4 {
+            tx.execute_batch(include_str!("../../../migrations/004_embeddings.sql"))?;
+            tx.pragma_update(None,"user_version",4)?;
+        }
+        if version < 5 {
+            tx.execute_batch(include_str!("../../../migrations/005_schedules.sql"))?;
+            tx.pragma_update(None,"user_version",5)?;
         }
         tx.commit()?;
         Ok(Self(conn))
@@ -132,3 +148,13 @@ mod tests {
         assert!(matches!(Store::initialize(conn),Err(Error::FutureSchema)));
     }
 }
+
+pub mod runtime;
+
+pub mod agents;
+
+pub mod backups;
+
+pub mod embeddings;
+
+pub mod schedules;

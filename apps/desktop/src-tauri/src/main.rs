@@ -1,4 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod runtime;
+mod document_worker;
+mod agent;
+mod process_guard;
+mod backup;
+mod semantic;
+mod ocr;
+mod scheduler;
 use localmind_storage::{Conversation, Message, Store};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -26,14 +34,28 @@ struct SystemInfo { os: &'static str, architecture: &'static str, available_thre
 #[tauri::command]
 fn system_info() -> SystemInfo { SystemInfo { os: std::env::consts::OS, architecture:std::env::consts::ARCH, available_threads:std::thread::available_parallelism().ok().map(|n|n.get()), version:env!("CARGO_PKG_VERSION") } }
 fn main() {
+    let mut args=std::env::args();
+    let _=args.next();
+    if args.next().as_deref()==Some("--parse-document") {
+        document_worker::entry(args.next().as_deref().unwrap_or(""));
+        return;
+    }
     tauri::Builder::default()
         .setup(|app| {
             let dir=app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            app.manage(Mutex::new(Store::open(&dir.join("workspace.sqlite"))?));
+            let lock=std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("workspace.lock"))?;
+            fs2::FileExt::try_lock_exclusive(&lock).map_err(|_|std::io::Error::new(std::io::ErrorKind::AlreadyExists,"LocalMind is already running"))?;
+            app.manage(lock);
+            let store=Store::open(&dir.join("workspace.sqlite"))?;
+            store.interrupt_runs()?;
+            store.interrupt_agent_runs()?;
+            app.manage(Mutex::new(store));
+            app.manage(runtime::Runtime::new());
+            scheduler::start(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info])
+        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info,runtime::engine_status,runtime::list_models,runtime::import_model,runtime::remove_model,runtime::list_documents,runtime::import_document,runtime::delete_document,runtime::search_documents,runtime::message_sources,runtime::list_workflows,runtime::create_workflow,runtime::list_runs,runtime::cancel_generation,runtime::generate_reply,runtime::run_workflow,runtime::workflow_step_outputs,agent::list_agents,agent::create_agent,agent::delete_agent,agent::list_agent_runs,agent::agent_steps,agent::run_agent,backup::create_backup,backup::list_backups,backup::verify_backup,backup::restore_backup,semantic::index_document,semantic::hybrid_search,semantic::embedding_status,runtime::bundled_model_available,runtime::register_bundled_model,scheduler::list_schedules,scheduler::create_schedule,scheduler::delete_schedule])
         .run(tauri::generate_context!())
         .expect("LocalMind startup failed");
 }
