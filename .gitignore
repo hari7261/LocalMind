@@ -12,3 +12,6 @@
 .DS_Store
 apps/desktop/src-tauri/native/*.exe
 apps/desktop/src-tauri/native/llama.cpp-LICENSE.txt
+
+apps/desktop/src-tauri/native/Qwen3-LICENSE.txt
+apps/desktop/src-tauri/native/Qwen3-NOTICE.txt

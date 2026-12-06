@@ -186,3 +186,16 @@ mod real_inference_tests {
   assert_eq!(generate_binary(&binary,&model,"Hello",&flag,None).unwrap_err(),"Cancelled");
  }
 }
+
+const BUNDLED_MODEL:&str="Qwen3-0.6B-Q8_0.gguf";
+const BUNDLED_SHA:&str="9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031";
+fn bundled_path(app:&AppHandle)->Result<PathBuf,String>{Ok(app.path().resource_dir().map_err(|e|e.to_string())?.join("native").join(BUNDLED_MODEL))}
+#[tauri::command]pub fn bundled_model_available(app:AppHandle)->bool{bundled_path(&app).map(|p|p.is_file()).unwrap_or(false)}
+#[tauri::command]pub async fn register_bundled_model(app:AppHandle)->Result<i64,String>{
+ tauri::async_runtime::spawn_blocking(move||{
+  let path=bundled_path(&app)?.canonicalize().map_err(|_|"Bundled model not installed")?;
+  let (bytes,sha)=fingerprint(&path)?;
+  if sha!=BUNDLED_SHA{return Err("Bundled model checksum mismatch".into())}
+  with_store(app.state::<AppStore>(),|s|s.register_model(BUNDLED_MODEL,path.to_str().ok_or(localmind_storage::Error::Invalid("Non-Unicode model path"))?,bytes,&sha))
+ }).await.map_err(|e|e.to_string())?
+}
