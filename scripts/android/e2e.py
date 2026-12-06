@@ -47,9 +47,11 @@ def labels(node):
     return node.get("text", ""), node.get("content-desc", "")
 
 
-def find(tree, label, *, contains=False, enabled=True):
+def find(tree, label, *, contains=False, enabled=True, actionable=False):
     for node in tree.iter("node"):
         if enabled and node.get("enabled") != "true":
+            continue
+        if actionable and node.get("clickable") != "true" and node.get("focusable") != "true":
             continue
         if any((label in value if contains else label == value) for value in labels(node)):
             return node
@@ -66,7 +68,11 @@ def tap_node(node):
 
 
 def tap(label, limit=35):
-    tap_node(seen(label, limit))
+    def control(tree):
+        node = find(tree, label, actionable=True)
+        return node if node is not None else find(tree, label)
+
+    tap_node(wait(control, limit, label))
 
 
 def type_text(label, text):
@@ -124,7 +130,9 @@ def main():
         file_node = seen(FIXTURE, 15)
     except AssertionError:
         tree = snapshot()
-        roots = find(tree, "Show roots") or find(tree, "Open navigation drawer")
+        roots = find(tree, "Show roots")
+        if roots is None:
+            roots = find(tree, "Open navigation drawer")
         if roots is not None:
             tap_node(roots)
         tap("Downloads")
