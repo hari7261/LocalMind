@@ -10,6 +10,7 @@ pub fn start(app:AppHandle){
  thread::spawn(move||loop{
   thread::sleep(Duration::from_secs(5));
   let Ok(time)=now()else{continue};
+  crate::persistent::evict_idle(&app);
   let runtime=app.state::<Runtime>();
   let Ok(lease)=runtime.acquire()else{continue};
   let due=with_store(app.state::<AppStore>(),|s|s.claim_schedule(time));

@@ -1,0 +1,118 @@
+//! A single resident native inference model, private pipe protocol and bounded lifetime.
+use crate::{runtime::{Runtime,fingerprint},process_guard::{Guard,inference_budget}};
+use localmind_storage::runtime::Model;
+use serde::Serialize;
+use std::{fs::{File,OpenOptions},io::{Read,Write},path::{Path,PathBuf},process::{ChildStdin,Command,Stdio},sync::{atomic::{AtomicBool,Ordering},mpsc::{self,Receiver,RecvTimeoutError}},thread,time::{Duration,Instant}};
+use tauri::{AppHandle,Manager,Emitter,State};
+
+const IDLE:Duration=Duration::from_secs(120);
+const TIMEOUT:Duration=Duration::from_secs(300);
+const MAX_OUTPUT:usize=128*1024;
+#[derive(Clone,Serialize)]struct Chunk{conversation_id:i64,text:String}
+#[derive(Serialize)]pub struct CacheStatus{loaded:bool,model_name:Option<String>}
+pub struct Worker{
+ guard:Guard, input:ChildStdin, rx:Receiver<Result<(u8,Vec<u8>),String>>,
+ model:Model, last_used:Instant, _model_lock:File,
+}
+fn read_frame(reader:&mut impl Read)->Result<(u8,Vec<u8>),String>{
+ let mut hdr=[0u8;5];reader.read_exact(&mut hdr).map_err(|_|"Native worker disconnected")?;
+ let n=u32::from_le_bytes(hdr[1..].try_into().unwrap()) as usize;
+ if n>65536||hdr[0]>3||matches!(hdr[0],0|2)&&n!=0{return Err("Invalid native frame".into())}
+ let mut data=vec![0;n];reader.read_exact(&mut data).map_err(|_|"Truncated native frame")?;Ok((hdr[0],data))
+}
+fn lock_model(path:&Path)->Result<File,String>{
+ let mut opts=OpenOptions::new();opts.read(true);
+ #[cfg(windows)]{use std::os::windows::fs::OpenOptionsExt;opts.share_mode(1);}
+ opts.open(path).map_err(|_|"Cannot lock registered model for reading".into())
+}
+fn verify(model:&Model)->Result<(),String>{
+ let (size,hash)=fingerprint(Path::new(&model.path))?;
+ if size!=model.bytes||hash!=model.sha256{return Err("Model changed; remove and register again".into())}Ok(())
+}
+pub fn binary(app:&AppHandle)->Result<PathBuf,String>{Ok(app.path().resource_dir().map_err(|e|e.to_string())?.join("native").join("localmind-worker.exe"))}
+impl Worker{
+ fn start(binary:&Path,model:&Model,flag:&AtomicBool)->Result<Self,String>{
+  let model_lock=lock_model(Path::new(&model.path))?;verify(model)?;
+  let threads=std::thread::available_parallelism().map(|n|n.get().saturating_sub(1).clamp(1,4)).unwrap_or(1).to_string();
+  let mut cmd=Command::new(binary);cmd.arg(&model.path).arg(threads).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
+  let mut guard=Guard::spawn(&mut cmd,inference_budget()?)?;
+  let input=guard.child.stdin.take().ok_or("Worker input unavailable")?;
+  let mut output=guard.child.stdout.take().ok_or("Worker output unavailable")?;
+  let (tx,rx)=mpsc::sync_channel(32);
+  thread::spawn(move||loop{let frame=read_frame(&mut output);let terminal=frame.is_err();if tx.send(frame).is_err()||terminal{break}});
+  let mut worker=Self{guard,input,rx,model:model.clone(),last_used:Instant::now(),_model_lock:model_lock};
+  let (kind,data)=worker.receive(flag,Instant::now())?;
+  if kind!=0{return Err(format!("Native worker failed to load: {}",String::from_utf8_lossy(&data)))}
+  Ok(worker)
+ }
+ fn receive(&mut self,flag:&AtomicBool,start:Instant)->Result<(u8,Vec<u8>),String>{
+  loop{
+   if flag.load(Ordering::SeqCst){return Err("Cancelled".into())}
+   if start.elapsed()>TIMEOUT{return Err("Native inference timed out".into())}
+   match self.rx.recv_timeout(Duration::from_millis(50)){
+    Ok(frame)=>return frame,
+    Err(RecvTimeoutError::Disconnected)=>return Err("Native worker disconnected".into()),
+    Err(RecvTimeoutError::Timeout)=>{if self.guard.child.try_wait().map_err(|_|"Cannot monitor worker")?.is_some(){return Err("Native worker exited".into())}}
+   }
+  }
+ }
+ fn request(&mut self,prompt:&str,flag:&AtomicBool,mut stream:impl FnMut(&str))->Result<String,String>{
+  if flag.load(Ordering::SeqCst){return Err("Cancelled".into())}
+  if prompt.is_empty()||prompt.len()>32768{return Err("Invalid prompt length".into())}
+  // Prompt frames are small and the worker is idle after the previous DONE frame.
+  self.input.write_all(&(prompt.len() as u32).to_le_bytes()).and_then(|_|self.input.write_all(prompt.as_bytes())).and_then(|_|self.input.flush()).map_err(|_|"Cannot write native request")?;
+  let start=Instant::now();let mut last=start-Duration::from_millis(100);let mut bytes=Vec::new();
+  loop{
+   let (kind,data)=self.receive(flag,start)?;
+   match kind{
+    1=>{if bytes.len()+data.len()>MAX_OUTPUT{return Err("Native output exceeds limit".into())}bytes.extend(data);if last.elapsed()>=Duration::from_millis(60){stream(&String::from_utf8_lossy(&bytes));last=Instant::now();}}
+    2=>break,
+    3=>return Err(format!("Native inference failed: {}",String::from_utf8_lossy(&data))),
+    _=>return Err("Unexpected native worker frame".into())
+   }
+  }
+  let answer=String::from_utf8_lossy(&bytes).trim().trim_end_matches("<|im_end|>").trim().to_owned();
+  if answer.is_empty()||answer.chars().count()>16000{return Err("Invalid native answer".into())}
+  stream(&answer);self.last_used=Instant::now();Ok(answer)
+ }
+}
+pub fn generate(app:&AppHandle,model:&Model,prompt:&str,flag:&AtomicBool,conversation:Option<i64>)->Result<String,String>{
+ let runtime=app.state::<Runtime>();
+ let mut cache=runtime.cache.lock().map_err(|_|"Model cache unavailable")?;
+ if cache.as_ref().is_some_and(|w|w.model.sha256!=model.sha256||w.model.path!=model.path||w.last_used.elapsed()>IDLE){*cache=None;}
+ if let Err(e)=verify(model){*cache=None;return Err(e)}
+ if cache.is_none(){*cache=Some(Worker::start(&binary(app)?,model,flag)?);}
+ let worker=cache.as_mut().ok_or("Model worker unavailable")?;
+ let result=worker.request(prompt,flag,|text|{if let Some(id)=conversation{let _=app.emit("chat-stream",Chunk{conversation_id:id,text:text.to_string()});}});
+ if result.is_err(){*cache=None;}result
+}
+pub fn evict(app:&AppHandle)->Result<(),String>{
+ let runtime=app.state::<Runtime>();let mut cache=runtime.cache.lock().map_err(|_|"Model cache unavailable")?;*cache=None;Ok(())
+}
+pub fn evict_idle(app:&AppHandle){
+ let runtime=app.state::<Runtime>();if let Ok(mut cache)=runtime.cache.try_lock(){if cache.as_ref().is_some_and(|w|w.last_used.elapsed()>=IDLE){*cache=None;}}
+}
+#[tauri::command]pub fn unload_model(runtime:State<'_,Runtime>)->Result<(),String>{
+ let _lease=runtime.acquire()?;let mut cache=runtime.cache.lock().map_err(|_|"Model cache unavailable")?;*cache=None;Ok(())
+}
+#[tauri::command]pub fn cache_status(runtime:State<'_,Runtime>)->Result<CacheStatus,String>{
+ let cache=runtime.cache.try_lock().map_err(|_|"Model cache is busy")?;
+ Ok(CacheStatus{loaded:cache.is_some(),model_name:cache.as_ref().map(|w|w.model.name.clone())})
+}
+#[cfg(test)]mod tests{
+ use super::*;
+ #[test]fn frame_bounds(){let mut invalid=&[1,1,0,1,0][..];assert!(read_frame(&mut invalid).is_err());let mut good=&[2,0,0,0,0][..];assert_eq!(read_frame(&mut good).unwrap().0,2);}
+ #[test]#[ignore="requires native worker and real GGUF"]fn persistent_model_reuse(){
+  let binary=PathBuf::from(std::env::var_os("LOCALMIND_TEST_PERSISTENT").expect("worker fixture"));
+  let path=PathBuf::from(std::env::var_os("LOCALMIND_TEST_MODEL").expect("model fixture"));
+  let (bytes,sha256)=fingerprint(&path).unwrap();
+  let model=Model{id:1,name:"Qwen smoke".into(),path:path.to_str().unwrap().into(),bytes,sha256};
+  let flag=AtomicBool::new(false);
+  let mut w=Worker::start(&binary,&model,&flag).unwrap();let pid=w.guard.child.id();
+  let p=|n|format!("<|im_start|>system\nAnswer with the number only.<|im_end|>\n<|im_start|>user\nWhat number is {n}? /no_think<|im_end|>\n<|im_start|>assistant\n");
+  assert!(w.request(&p(42),&flag,|_|{}).unwrap().contains("42"));
+  assert!(w.request(&p(73),&flag,|_|{}).unwrap().contains("73"));
+  assert_eq!(w.guard.child.id(),pid);
+ }
+}

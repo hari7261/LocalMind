@@ -14,3 +14,7 @@ $env:LOCALMIND_TEST_MODEL = $Model
 Set-Location $Root
 cargo test -p localmind-desktop native_model_chat_and_cancel -- --ignored --nocapture
 if ($LASTEXITCODE -ne 0) { throw 'Real inference smoke test failed' }
+
+$env:LOCALMIND_TEST_PERSISTENT = Join-Path $Root 'apps/desktop/src-tauri/native/localmind-worker.exe'
+cargo test -p localmind-desktop persistent_model_reuse -- --ignored --nocapture
+if ($LASTEXITCODE -ne 0) { throw 'Persistent model smoke test failed' }
