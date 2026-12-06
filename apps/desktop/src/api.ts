@@ -15,7 +15,7 @@ export const api={
 export type Model={id:number;name:string;path:string;bytes:number;sha256:string};
 export type Document={id:number;name:string};
 export type Source={document_name:string;chunk_ordinal:number;excerpt:string};
-export type Workflow={id:number;name:string;instructions:string};
+export type Workflow={id:number;name:string;instructions:string;steps:string[]};
 export type Run={id:number;workflow_id:number;status:string;output:string};
 export const runtime={
  status:()=>invoke<{available:boolean}>('engine_status'),
@@ -30,7 +30,20 @@ export const runtime={
  generate:(id:number,modelId:number,content:string,useKnowledge:boolean)=>invoke<number>('generate_reply',{id,modelId,content,useKnowledge}),
  cancel:()=>invoke<void>('cancel_generation'),
  workflows:()=>invoke<Workflow[]>('list_workflows'),
- createWorkflow:(name:string,instructions:string)=>invoke<number>('create_workflow',{name,instructions}),
+ createWorkflow:(name:string,steps:string[])=>invoke<number>('create_workflow',{name,steps}),
  runs:()=>invoke<Run[]>('list_runs'),
+ workflowSteps:(id:number)=>invoke<string[]>('workflow_step_outputs',{id}),
  run:(id:number,modelId:number,input:string)=>invoke<number>('run_workflow',{id,modelId,input}),
+};
+
+export type Agent={id:number;name:string;instructions:string;allow_search:boolean;allow_calc:boolean};
+export type AgentRun={id:number;agent_id:number;status:string;input:string;output:string};
+export type AgentStep={ordinal:number;action:string;observation:string};
+export const agents={
+ list:()=>invoke<Agent[]>('list_agents'),
+ create:(name:string,instructions:string,allowSearch:boolean,allowCalc:boolean)=>invoke<number>('create_agent',{name,instructions,allowSearch,allowCalc}),
+ remove:(id:number)=>invoke<void>('delete_agent',{id}),
+ runs:()=>invoke<AgentRun[]>('list_agent_runs'),
+ steps:(id:number)=>invoke<AgentStep[]>('agent_steps',{id}),
+ run:(id:number,modelId:number,input:string)=>invoke<number>('run_agent',{id,modelId,input}),
 };
