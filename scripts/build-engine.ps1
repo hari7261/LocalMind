@@ -15,7 +15,7 @@ $Tag = git -C $Source describe --tags --exact-match
 if ($Tag -ne 'b13016') { throw 'Unexpected llama.cpp version' }
 cmake -S (Join-Path $Root 'native/worker') -B $Build -A x64 "-DLOCALMIND_LLAMA_SOURCE=$Source" -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=OFF -DGGML_AVX512=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_AVX=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=ON -DLLAMA_BUILD_TOOLS=ON
 if ($LASTEXITCODE -ne 0) { throw 'llama.cpp configuration failed' }
-cmake --build $Build --config Release --target llama-completion llama-embedding localmind-worker --parallel 2
+cmake --build $Build --config Release --target localmind-native-all --parallel 2
 if ($LASTEXITCODE -ne 0) { throw 'llama.cpp build failed' }
 $Exe = Get-ChildItem $Build -Recurse -Filter 'llama-completion.exe' | Select-Object -First 1
 if (!$Exe) { throw 'Native engine executable not found' }
