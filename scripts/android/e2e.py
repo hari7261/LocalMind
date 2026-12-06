@@ -24,9 +24,25 @@ def snapshot():
 def wait(predicate, limit=35, description="UI condition"):
     deadline = time.monotonic() + limit
     last_snapshot = None
+    dismissed_launcher = False
     while time.monotonic() < deadline:
         try:
             last_snapshot = snapshot()
+            launcher_messages = (
+                "Pixel Launcher isn't responding",
+                "Launcher3 isn't responding",
+                "Launcher isn't responding",
+            )
+            if not dismissed_launcher and any(find(last_snapshot, label) is not None
+                                              for label in launcher_messages):
+                close = next((node for node in last_snapshot.iter("node")
+                              if node.get("resource-id") == "android:id/aerr_close"), None)
+                if close is not None:
+                    print("Closing an unresponsive emulator launcher to reveal the system activity.",
+                          file=sys.stderr)
+                    tap_node(close)
+                    dismissed_launcher = True
+                    continue
             result = predicate(last_snapshot)
             if result is not None and result is not False:
                 return result
