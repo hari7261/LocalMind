@@ -11,3 +11,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde.workspace = true
 localmind-storage = { path = "../../../crates/storage" }
+
+sha2 = "0.10"
+tempfile = "3"

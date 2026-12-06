@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod runtime;
 use localmind_storage::{Conversation, Message, Store};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -30,10 +31,13 @@ fn main() {
         .setup(|app| {
             let dir=app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            app.manage(Mutex::new(Store::open(&dir.join("workspace.sqlite"))?));
+            let store=Store::open(&dir.join("workspace.sqlite"))?;
+            store.interrupt_runs()?;
+            app.manage(Mutex::new(store));
+            app.manage(runtime::Runtime::new());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info])
+        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info,runtime::engine_status,runtime::list_models,runtime::import_model,runtime::remove_model,runtime::list_documents,runtime::import_document,runtime::delete_document,runtime::search_documents,runtime::message_sources,runtime::list_workflows,runtime::create_workflow,runtime::list_runs,runtime::cancel_generation,runtime::generate_reply,runtime::run_workflow])
         .run(tauri::generate_context!())
         .expect("LocalMind startup failed");
 }

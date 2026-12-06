@@ -45,10 +45,14 @@ impl Store {
         match version {
             0 => {
                 tx.execute_batch(include_str!("../../../migrations/001_initial.sql"))?;
-                tx.pragma_update(None, "user_version", 1)?;
+                
             }
-            1 => {}
+            1 | 2 => {}
             _ => return Err(Error::FutureSchema),
+        }
+        if version < 2 {
+            tx.execute_batch(include_str!("../../../migrations/002_runtime.sql"))?;
+            tx.pragma_update(None, "user_version", 2)?;
         }
         tx.commit()?;
         Ok(Self(conn))
@@ -132,3 +136,5 @@ mod tests {
         assert!(matches!(Store::initialize(conn),Err(Error::FutureSchema)));
     }
 }
+
+pub mod runtime;
