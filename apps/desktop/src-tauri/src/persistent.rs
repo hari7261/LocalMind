@@ -101,8 +101,14 @@ pub fn generate(app:&AppHandle,model:&Model,prompt:&str,flag:&AtomicBool,convers
 pub fn evict(app:&AppHandle)->Result<(),String>{
  let runtime=app.state::<Runtime>();let mut cache=runtime.cache.lock().map_err(|_|"Model cache unavailable")?;*cache=None;Ok(())
 }
+// Never leave a lock-result temporary as the final expression of a scope.
+fn evict_if<T>(cache:&std::sync::Mutex<Option<T>>,expired:impl FnOnce(&T)->bool){
+ let Ok(mut slot)=cache.try_lock() else{return};
+ if slot.as_ref().is_some_and(expired){*slot=None;}
+}
 pub fn evict_idle(app:&AppHandle){
- let runtime=app.state::<Runtime>();if let Ok(mut cache)=runtime.cache.try_lock(){if cache.as_ref().is_some_and(|w|w.last_used.elapsed()>=IDLE){*cache=None;}}
+ let runtime=app.state::<Runtime>();
+ evict_if(&runtime.cache,|w|w.last_used.elapsed()>=IDLE);
 }
 #[tauri::command]pub fn unload_model(runtime:State<'_,Runtime>)->Result<(),String>{
  let _lease=runtime.acquire()?;let mut cache=runtime.cache.lock().map_err(|_|"Model cache unavailable")?;*cache=None;Ok(())
@@ -116,6 +122,18 @@ pub fn evict_idle(app:&AppHandle){
 }
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn idle_eviction_preserves_live_and_busy_cache(){
+  let cache=std::sync::Mutex::new(Some(42));
+  evict_if(&cache,|_|false);
+  assert_eq!(*cache.lock().unwrap(),Some(42));
+  let held=cache.lock().unwrap();
+  evict_if(&cache,|_|true);
+  assert_eq!(*held,Some(42));
+  drop(held);
+  evict_if(&cache,|_|true);
+  assert!(cache.lock().unwrap().is_none());
+  evict_if(&cache,|_|panic!("empty cache must not evaluate predicate"));
+ }
  #[test]fn frame_bounds(){let mut invalid=&[1,1,0,1,0][..];assert!(read_frame(&mut invalid).is_err());let mut good=&[2,0,0,0,0][..];assert_eq!(read_frame(&mut good).unwrap().0,2);}
  #[test]#[ignore="requires native worker and real GGUF"]fn persistent_model_reuse(){
   let binary=PathBuf::from(std::env::var_os("LOCALMIND_TEST_PERSISTENT").expect("worker fixture"));
