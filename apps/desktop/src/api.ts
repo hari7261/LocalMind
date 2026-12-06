@@ -83,3 +83,12 @@ export const cache={
  status:()=>invoke<CacheStatus>('cache_status'),
  unload:()=>invoke<void>('unload_model'),
 };
+
+export type GraphNode={id:string;kind:'generate'|'contains'|'finish';text:string;next:string|null;otherwise:string|null;x:number;y:number};
+export type WorkflowGraph={entry:string;nodes:GraphNode[]};
+export type GraphTrace={ordinal:number;node_id:string;output:string};
+export const graphs={
+ create:(name:string,graph:WorkflowGraph)=>invoke<number>('create_graph',{name,graph}),
+ get:(id:number)=>invoke<WorkflowGraph|null>('get_graph',{id}),
+ trace:(id:number)=>invoke<GraphTrace[]>('get_trace',{id}),
+};

@@ -9,6 +9,7 @@ mod ocr;
 mod scheduler;
 mod vault;
 mod persistent;
+mod graph;
 use localmind_storage::{Conversation, Message, Store};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -57,7 +58,7 @@ fn main() {
             scheduler::start(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info,runtime::engine_status,runtime::list_models,runtime::import_model,runtime::remove_model,runtime::list_documents,runtime::import_document,runtime::delete_document,runtime::search_documents,runtime::message_sources,runtime::list_workflows,runtime::create_workflow,runtime::list_runs,runtime::cancel_generation,runtime::generate_reply,runtime::run_workflow,runtime::workflow_step_outputs,agent::list_agents,agent::create_agent,agent::delete_agent,agent::list_agent_runs,agent::agent_steps,agent::run_agent,backup::create_backup,backup::list_backups,backup::verify_backup,backup::restore_backup,semantic::index_document,semantic::hybrid_search,semantic::embedding_status,runtime::bundled_model_available,runtime::register_bundled_model,scheduler::list_schedules,scheduler::create_schedule,scheduler::delete_schedule,vault::vault_status,vault::remove_legacy_copy,persistent::unload_model,persistent::cache_status])
+        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info,runtime::engine_status,runtime::list_models,runtime::import_model,runtime::remove_model,runtime::list_documents,runtime::import_document,runtime::delete_document,runtime::search_documents,runtime::message_sources,runtime::list_workflows,runtime::create_workflow,runtime::list_runs,runtime::cancel_generation,runtime::generate_reply,runtime::run_workflow,runtime::workflow_step_outputs,agent::list_agents,agent::create_agent,agent::delete_agent,agent::list_agent_runs,agent::agent_steps,agent::run_agent,backup::create_backup,backup::list_backups,backup::verify_backup,backup::restore_backup,semantic::index_document,semantic::hybrid_search,semantic::embedding_status,runtime::bundled_model_available,runtime::register_bundled_model,scheduler::list_schedules,scheduler::create_schedule,scheduler::delete_schedule,vault::vault_status,vault::remove_legacy_copy,persistent::unload_model,persistent::cache_status,graph::create_graph,graph::get_graph,graph::get_trace])
         .run(tauri::generate_context!())
         .expect("LocalMind startup failed");
 }

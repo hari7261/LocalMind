@@ -5,7 +5,11 @@ impl Store{
  /// SQLite creates a consistent standalone snapshot including committed WAL changes.
  pub fn snapshot(&self,path:&Path)->Result<()>{
   let pages:i64=self.0.pragma_query_value(None,"page_count",|r|r.get(0))?;
-  let size:i64=self.0.pragma_query_value(None,"page_size",|r|r.get(0))?;
+  let size:i64=self.0.pragma_query_value(None,"page_size",|r|match r.get_ref(0)?{
+   rusqlite::types::ValueRef::Integer(n)=>Ok(n),
+   rusqlite::types::ValueRef::Text(s)=>std::str::from_utf8(s).ok().and_then(|v|v.parse::<i64>().ok()).filter(|v|*v>=512&&*v<=65536).ok_or(rusqlite::Error::InvalidQuery),
+   _=>Err(rusqlite::Error::InvalidQuery)
+  })?;
   if pages.saturating_mul(size)>64*1024*1024{return Err(Error::Invalid("Database exceeds 64 MiB backup limit"))}
   let path=path.to_str().ok_or(Error::Invalid("Invalid backup path"))?;
   self.export_to(Path::new(path),"")?;
@@ -28,7 +32,7 @@ impl Store{
   let integrity:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0))?;
   if integrity!="ok"{return Err(Error::Invalid("Backup integrity check failed"))}
   let version:i64=c.pragma_query_value(None,"user_version",|r|r.get(0))?;
-  if !(1..=5).contains(&version){return Err(Error::Invalid("Unsupported backup schema"))}
+  if !(1..=6).contains(&version){return Err(Error::Invalid("Unsupported backup schema"))}
   Ok(())
  }
 }
