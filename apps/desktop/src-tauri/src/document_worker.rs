@@ -25,6 +25,7 @@ fn extract(ext:&str,bytes:&[u8])->Result<String,String>{
  if bytes.is_empty()||bytes.len()>MAX_INPUT{return Err("Invalid input size".into())}
  let text=match ext {
   "txt"|"md"|"csv"=>String::from_utf8(bytes.to_vec()).map_err(|_|"Only UTF-8 text is supported")?,
+  "ocr-pdf"|"png"|"jpg"|"jpeg"=>crate::ocr::recognize(ext,bytes)?,
   "pdf"=>{
    if !bytes.starts_with(b"%PDF-"){return Err("Invalid PDF header".into())}
    pdf_extract::extract_text_from_mem(bytes).map_err(|_|"Unable to extract PDF text")?
@@ -76,7 +77,7 @@ pub fn entry(ext:&str){
 }
 
 pub fn extract_isolated(ext:&str,bytes:Vec<u8>)->Result<String,String>{
- if !matches!(ext,"txt"|"md"|"csv"|"pdf"|"docx"|"xlsx"){return Err("Unsupported document format".into())}
+ if !matches!(ext,"txt"|"md"|"csv"|"pdf"|"docx"|"xlsx"|"ocr-pdf"|"png"|"jpg"|"jpeg"){return Err("Unsupported document format".into())}
  let exe=std::env::current_exe().map_err(|_|"Cannot locate extraction worker")?;
  let mut cmd=Command::new(exe);
  cmd.arg("--parse-document").arg(ext).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -88,7 +89,7 @@ pub fn extract_isolated(ext:&str,bytes:Vec<u8>)->Result<String,String>{
  let reader=thread::spawn(move||{let mut v=Vec::new();output.take((MAX_OUTPUT*6+1024) as u64).read_to_end(&mut v).map(|_|v)});
  let start=Instant::now();
  let result=loop {
-  if start.elapsed()>Duration::from_secs(30){break Err("Document extraction timed out".to_string())}
+  if start.elapsed()>Duration::from_secs(if matches!(ext,"ocr-pdf"|"png"|"jpg"|"jpeg"){120}else{30}){break Err("Document extraction timed out".to_string())}
   match guard.child.try_wait(){
    Ok(Some(s)) if s.success()=>break Ok(()),
    Ok(Some(_))=>break Err("Document extraction worker failed".into()),

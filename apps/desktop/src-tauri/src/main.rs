@@ -5,6 +5,7 @@ mod agent;
 mod process_guard;
 mod backup;
 mod semantic;
+mod ocr;
 use localmind_storage::{Conversation, Message, Store};
 use serde::Serialize;
 use std::sync::Mutex;
