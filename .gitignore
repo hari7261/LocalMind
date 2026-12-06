@@ -1,0 +1,12 @@
+/target/
+**/node_modules/
+**/dist/
+**/gen/schemas/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.gguf
+.env
+.env.*
+!.env.example
+.DS_Store

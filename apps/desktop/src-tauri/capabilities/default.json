@@ -1,0 +1,1 @@
+{"identifier":"main","description":"Only the main local webview; no filesystem, shell or network plugins.","windows":["main"],"permissions":["core:default"]}

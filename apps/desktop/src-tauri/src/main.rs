@@ -1,0 +1,39 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use localmind_storage::{Conversation, Message, Store};
+use serde::Serialize;
+use std::sync::Mutex;
+use tauri::{Manager, State};
+
+type AppStore = Mutex<Store>;
+fn with_store<T>(state: State<'_, AppStore>, f: impl FnOnce(&mut Store) -> Result<T, localmind_storage::Error>) -> Result<T,String> {
+    let mut db = state.lock().map_err(|_| "Storage unavailable; restart the app".to_string())?;
+    f(&mut db).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn list_conversations(state: State<'_,AppStore>) -> Result<Vec<Conversation>,String> { with_store(state,|db| db.list()) }
+#[tauri::command]
+fn create_conversation(state: State<'_,AppStore>, title: String) -> Result<i64,String> { with_store(state,|db| db.create(&title)) }
+#[tauri::command]
+fn rename_conversation(state: State<'_,AppStore>, id: i64, title: String) -> Result<(),String> { with_store(state,|db| db.rename(id,&title)) }
+#[tauri::command]
+fn list_messages(state: State<'_,AppStore>, id:i64) -> Result<Vec<Message>,String> { with_store(state,|db| db.messages(id)) }
+#[tauri::command]
+fn append_prompt(state: State<'_,AppStore>, id:i64, content:String) -> Result<(),String> { with_store(state,|db| db.append_user_message(id,&content)) }
+#[tauri::command]
+fn delete_conversation(state: State<'_,AppStore>, id:i64) -> Result<(),String> { with_store(state,|db| db.delete(id)) }
+#[derive(Serialize)]
+struct SystemInfo { os: &'static str, architecture: &'static str, available_threads: Option<usize>, version: &'static str }
+#[tauri::command]
+fn system_info() -> SystemInfo { SystemInfo { os: std::env::consts::OS, architecture:std::env::consts::ARCH, available_threads:std::thread::available_parallelism().ok().map(|n|n.get()), version:env!("CARGO_PKG_VERSION") } }
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let dir=app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            app.manage(Mutex::new(Store::open(&dir.join("workspace.sqlite"))?));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![list_conversations,create_conversation,rename_conversation,list_messages,append_prompt,delete_conversation,system_info])
+        .run(tauri::generate_context!())
+        .expect("LocalMind startup failed");
+}
