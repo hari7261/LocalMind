@@ -47,7 +47,7 @@ impl Store {
                 tx.execute_batch(include_str!("../../../migrations/001_initial.sql"))?;
                 
             }
-            1 | 2 | 3 | 4 => {}
+            1 | 2 | 3 | 4 | 5 => {}
             _ => return Err(Error::FutureSchema),
         }
         if version < 2 {
@@ -61,6 +61,10 @@ impl Store {
         if version < 4 {
             tx.execute_batch(include_str!("../../../migrations/004_embeddings.sql"))?;
             tx.pragma_update(None,"user_version",4)?;
+        }
+        if version < 5 {
+            tx.execute_batch(include_str!("../../../migrations/005_schedules.sql"))?;
+            tx.pragma_update(None,"user_version",5)?;
         }
         tx.commit()?;
         Ok(Self(conn))
@@ -152,3 +156,5 @@ pub mod agents;
 pub mod backups;
 
 pub mod embeddings;
+
+pub mod schedules;

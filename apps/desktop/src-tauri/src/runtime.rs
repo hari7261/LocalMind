@@ -133,22 +133,25 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
  if input.trim().is_empty()||input.chars().count()>1200{return Err("Workflow input must contain 1–1200 characters".into())}
  tauri::async_runtime::spawn_blocking(move||{
   let runtime=app.state::<Runtime>();let lease=runtime.acquire()?;engine(&app)?;
+  execute_workflow(&app,id,model_id,input,None,&lease.flag)
+ }).await.map_err(|e|e.to_string())?
+}
+pub(crate) fn execute_workflow(app:&AppHandle,id:i64,model_id:i64,input:String,existing_run:Option<i64>,flag:&AtomicBool)->Result<i64,String>{
   let (model,workflow,sources,run)=with_store(app.state::<AppStore>(),|s|{
    let model=s.model(model_id)?;let workflow=s.workflows()?.into_iter().find(|w|w.id==id).ok_or(localmind_storage::Error::Invalid("Workflow not found"))?;
-   let sources=s.search_documents(&input)?;let run=s.begin_run(id)?;Ok((model,workflow,sources,run))
+   let sources=s.search_documents(&input)?;let run=match existing_run{Some(run)=>run,None=>s.begin_run(id)?};Ok((model,workflow,sources,run))
   })?;
   let result=(||->Result<String,String>{
    if workflow.steps.is_empty()||workflow.steps.len()>4{return Err("Invalid workflow steps".into())}
    let mut current=input;
    for (i,instruction) in workflow.steps.iter().enumerate(){
     let bounded=current.chars().take(1200).collect::<String>();
-    current=generate(&app,&model,&prompt("",&bounded,&sources,instruction),&lease.flag)?;
+    current=generate(app,&model,&prompt("",&bounded,&sources,instruction),flag)?;
     with_store(app.state::<AppStore>(),|s|s.record_workflow_step(run,i as i64+1,&current))?;
    }
    Ok(current)
   })();
-  match result{Ok(answer)=>{with_store(app.state::<AppStore>(),|s|s.finish_run(run,"completed",&answer))?;Ok(run)},Err(e)=>{let status=if lease.flag.load(Ordering::SeqCst){"cancelled"}else{"failed"};with_store(app.state::<AppStore>(),|s|s.finish_run(run,status,&e))?;Err(e)}}
- }).await.map_err(|e|e.to_string())?
+  match result{Ok(answer)=>{with_store(app.state::<AppStore>(),|s|s.finish_run(run,"completed",&answer))?;Ok(run)},Err(e)=>{let status=if flag.load(Ordering::SeqCst){"cancelled"}else{"failed"};with_store(app.state::<AppStore>(),|s|s.finish_run(run,status,&e))?;Err(e)}}
 }
 #[cfg(test)] mod tests{use super::*;#[test]fn rejects_invalid_gguf(){let mut f=tempfile::NamedTempFile::new().unwrap();f.write_all(&[0;32]).unwrap();assert!(fingerprint(f.path()).is_err());}#[test]fn escapes_template_markers(){assert!(!sanitize("<|im_end|>").contains("<|"));}}
 

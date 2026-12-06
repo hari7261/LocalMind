@@ -64,3 +64,10 @@ export const semantic={
  search:(modelId:number,query:string)=>invoke<Source[]>('hybrid_search',{modelId,query}),
  status:(modelId:number)=>invoke<EmbeddingStatus>('embedding_status',{modelId}),
 };
+
+export type Schedule={id:number;workflow_id:number;model_id:number;input:string;next_at:number;interval_seconds:number|null;enabled:boolean;last_run:number|null};
+export const schedules={
+ list:()=>invoke<Schedule[]>('list_schedules'),
+ create:(workflowId:number,modelId:number,input:string,nextAt:number,intervalSeconds:number|null)=>invoke<number>('create_schedule',{workflowId,modelId,input,nextAt,intervalSeconds}),
+ remove:(id:number)=>invoke<void>('delete_schedule',{id}),
+};
