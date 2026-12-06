@@ -8,7 +8,7 @@ impl Store{
   let size:i64=self.0.pragma_query_value(None,"page_size",|r|r.get(0))?;
   if pages.saturating_mul(size)>64*1024*1024{return Err(Error::Invalid("Database exceeds 64 MiB backup limit"))}
   let path=path.to_str().ok_or(Error::Invalid("Invalid backup path"))?;
-  self.0.execute("VACUUM INTO ?1",[path])?;
+  self.export_to(Path::new(path),"")?;
   Self::verify_snapshot(Path::new(path))
  }
  pub fn restore_snapshot(&mut self,path:&Path)->Result<()>{
@@ -17,10 +17,8 @@ impl Store{
   let version:i64=src.pragma_query_value(None,"user_version",|r|r.get(0))?;
   let current:i64=self.0.pragma_query_value(None,"user_version",|r|r.get(0))?;
   if version!=current{return Err(Error::Invalid("Backup must match current schema version"))}
-  {
-   let backup=rusqlite::backup::Backup::new(&src,&mut self.0)?;
-   backup.run_to_completion(128,std::time::Duration::from_millis(10),None)?;
-  }
+  drop(src);
+  self.restore_rows(path)?;
   self.interrupt_runs()?;
   self.interrupt_agent_runs()?;
   Ok(())

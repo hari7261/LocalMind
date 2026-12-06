@@ -8,6 +8,6 @@ edition = "2021"
 publish = false
 
 [workspace.dependencies]
-rusqlite = { version = "0.32", features = ["bundled","backup"] }
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl","backup"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
