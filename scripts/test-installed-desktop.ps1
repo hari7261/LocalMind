@@ -46,12 +46,14 @@ try {
  if ($p.ExitCode -ne 0) { throw "Installer failed: $($p.ExitCode)" }
  $Exe=Get-ChildItem $Install -Recurse -Filter 'localmind-desktop.exe' | Select-Object -First 1
  if (!$Exe) { throw 'Installed desktop binary not found' }
- foreach ($file in @('localmind-worker.exe','llama-embedding.exe','Qwen3-0.6B-Q8_0.gguf')) {
+ foreach ($file in @('localmind-worker.exe','llama-embedding.exe','Qwen3-0.6B-Q8_0.gguf','bge-small-en-v1.5-q8_0.gguf')) {
   if (!(Get-ChildItem $Install -Recurse -Filter $file | Select-Object -First 1)) { throw "Offline resource missing: $file" }
  }
  Start-App
  Click 'Models'
  Click 'Register included model' 180
+ Click 'Knowledge'
+ Click 'Register included BGE embedding model' 120
  Click 'Workspace'
  Set-Value 'New conversation' $Title
  Click 'Create'

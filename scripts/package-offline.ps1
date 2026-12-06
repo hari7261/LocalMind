@@ -23,6 +23,22 @@ File: Qwen3-0.6B-Q8_0.gguf
 SHA256: $Expected
 Distributed without modification; see Qwen3-LICENSE.txt.
 "@ | Set-Content -Encoding utf8 (Join-Path $Native 'Qwen3-NOTICE.txt')
+$Embedding = Join-Path $Fixture 'bge-small-en-v1.5-q8_0.gguf'
+$EmbeddingHash = 'f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804'
+if (!(Test-Path $Embedding)) {
+ curl.exe --fail --location --retry 2 --max-time 300 --output $Embedding https://huggingface.co/ggml-org/bge-small-en-v1.5-Q8_0-GGUF/resolve/main/bge-small-en-v1.5-q8_0.gguf
+ if ($LASTEXITCODE -ne 0) { throw 'Embedding model download failed' }
+}
+if ((Get-FileHash $Embedding -Algorithm SHA256).Hash.ToLowerInvariant() -ne $EmbeddingHash) { throw 'Embedding model digest mismatch' }
+Copy-Item $Embedding (Join-Path $Native 'bge-small-en-v1.5-q8_0.gguf') -Force
+Copy-Item (Join-Path $Root 'licenses/BGE-MIT.txt') (Join-Path $Native 'BGE-LICENSE.txt') -Force
+@"
+BGE-small-en-v1.5 by Beijing Academy of Artificial Intelligence; converted to GGUF by ggml-org.
+Source: https://huggingface.co/BAAI/bge-small-en-v1.5
+Conversion: https://huggingface.co/ggml-org/bge-small-en-v1.5-Q8_0-GGUF
+SHA256: $EmbeddingHash
+Model cards declare MIT license; see BGE-LICENSE.txt. Redistribution review required before commercial release.
+"@ | Set-Content -Encoding utf8 (Join-Path $Native 'BGE-NOTICE.txt')
 function Sign-File([string]$Path) {
  if (!$CertificateThumbprint) { return }
  if ($CertificateThumbprint -notmatch '^[0-9a-fA-F]{40}$') { throw 'Invalid certificate thumbprint' }

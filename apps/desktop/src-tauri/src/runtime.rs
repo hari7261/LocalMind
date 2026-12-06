@@ -207,3 +207,16 @@ fn bundled_path(app:&AppHandle)->Result<PathBuf,String>{Ok(app.path().resource_d
   with_store(app.state::<AppStore>(),|s|s.register_model(BUNDLED_MODEL,path.to_str().ok_or(localmind_storage::Error::Invalid("Non-Unicode model path"))?,bytes,&sha))
  }).await.map_err(|e|e.to_string())?
 }
+
+const BUNDLED_EMBEDDING:&str="bge-small-en-v1.5-q8_0.gguf";
+const BUNDLED_EMBEDDING_SHA:&str="f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804";
+fn bundled_embedding_path(app:&AppHandle)->Result<PathBuf,String>{Ok(app.path().resource_dir().map_err(|e|e.to_string())?.join("native").join(BUNDLED_EMBEDDING))}
+#[tauri::command]pub fn bundled_embedding_available(app:AppHandle)->bool{bundled_embedding_path(&app).map(|p|p.is_file()).unwrap_or(false)}
+#[tauri::command]pub async fn register_bundled_embedding(app:AppHandle)->Result<i64,String>{
+ tauri::async_runtime::spawn_blocking(move||{
+  let path=bundled_embedding_path(&app)?.canonicalize().map_err(|_|"Included embedding model not installed")?;
+  let (bytes,sha)=fingerprint(&path)?;
+  if sha!=BUNDLED_EMBEDDING_SHA{return Err("Included embedding model checksum mismatch".into())}
+  with_store(app.state::<AppStore>(),|s|s.register_model(BUNDLED_EMBEDDING,path.to_str().ok_or(localmind_storage::Error::Invalid("Non-Unicode model path"))?,bytes,&sha))
+ }).await.map_err(|e|e.to_string())?
+}

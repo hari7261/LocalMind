@@ -1,0 +1,27 @@
+name: Release dependency and license audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+        working-directory: apps/desktop
+      - run: cargo install cargo-audit --locked
+      - name: Generate inventory and check vulnerabilities
+        shell: pwsh
+        run: ./scripts/release-inventory.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: localmind-release-inventory
+          path: target/release-audit/
+          if-no-files-found: error

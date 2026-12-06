@@ -45,3 +45,6 @@ Models includes an explicit real two-request benchmark with cold model load, fir
 
 ### Native embedding verification
 Embedding generation now uses the same low-integrity private-pipe worker, in a separate encoder mode with the model's own pooled output and bounded token/context sizes. No embedding prompt is written to a temporary file. A new index namespace prevents mixing vectors from older mean-pooling builds; reindex existing documents. CI fetches the 36.7 MB ggml-org BGE-small-en-v1.5 Q8 GGUF fixture and checks the published SHA-256, then validates 384-dimensional embeddings and a semantic retrieval example with no exact keyword overlap. This is a smoke test, not a broad retrieval benchmark.
+
+### Release inventory and packaged semantic model
+The offline packaging path now includes checksum-pinned chat and BGE embedding GGUF resources with provenance and license notices. Registration is explicit, offline and hash-verified. The license inventory and vulnerability audit workflow is a separate release gate: it reports npm and Rust dependency metadata, unknown licenses, and advisory results. Generated reports and lockfiles must be reviewed and committed before a reproducible commercial release. The model license review is not legal approval.
