@@ -11,6 +11,20 @@ impl Store{
   self.0.execute("VACUUM INTO ?1",[path])?;
   Self::verify_snapshot(Path::new(path))
  }
+ pub fn restore_snapshot(&mut self,path:&Path)->Result<()>{
+  Self::verify_snapshot(path)?;
+  let src=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+  let version:i64=src.pragma_query_value(None,"user_version",|r|r.get(0))?;
+  let current:i64=self.0.pragma_query_value(None,"user_version",|r|r.get(0))?;
+  if version!=current{return Err(Error::Invalid("Backup must match current schema version"))}
+  {
+   let backup=rusqlite::backup::Backup::new(&src,&mut self.0)?;
+   backup.run_to_completion(128,std::time::Duration::from_millis(10),None)?;
+  }
+  self.interrupt_runs()?;
+  self.interrupt_agent_runs()?;
+  Ok(())
+ }
  pub fn verify_snapshot(path:&Path)->Result<()>{
   let c=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY)?;
   let integrity:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0))?;
@@ -29,6 +43,7 @@ impl Store{
   let _=std::fs::remove_file(&path);
   db.snapshot(&path).unwrap();
   let restored=Store::open(&path).unwrap();assert_eq!(restored.messages(id).unwrap()[0].content,"Saved");drop(restored);
+  db.delete(id).unwrap();db.restore_snapshot(&path).unwrap();assert_eq!(db.messages(id).unwrap()[0].content,"Saved");
   std::fs::remove_file(path).unwrap();
  }
 }

@@ -80,3 +80,36 @@ fn read_limited(path:&Path)->Result<Vec<u8>,String>{
  #[test]fn authenticated_roundtrip(){let p="long test passphrase";let mut data=seal(p,b"sqlite").unwrap();assert_eq!(&**open(p,&data).unwrap(),b"sqlite");assert!(open("wrong passphrase here",&data).is_err());let n=data.len()-1;data[n]^=1;assert!(open(p,&data).is_err());}
  #[test]fn rejects_paths(){assert!(!valid_name("../backup-x.lmbak"));assert!(valid_name("backup-123.lmbak"));}
 }
+
+#[tauri::command]pub async fn restore_backup(app:AppHandle,name:String,password:String)->Result<Backup,String>{
+ let password=Zeroizing::new(password);
+ tauri::async_runtime::spawn_blocking(move||{
+  let runtime=app.state::<crate::runtime::Runtime>();
+  let _lease=runtime.acquire()?;
+  if !valid_name(&name){return Err("Invalid backup name".into())}
+  let dir=dir(&app)?;
+  let source=dir.join(name);
+  if !fs::symlink_metadata(&source).map_err(|_|"Backup missing")?.file_type().is_file(){return Err("Invalid backup file".into())}
+  let plain=open(&password,&read_limited(&source)?)?;
+  let scratch=tempfile::tempdir_in(&dir).map_err(|_|"Cannot create restore scratch space")?;
+  let incoming=scratch.path().join("incoming.sqlite");
+  let mut f=fs::File::create(&incoming).map_err(|_|"Cannot create restore file")?;
+  f.write_all(&plain).and_then(|_|f.sync_all()).map_err(|_|"Cannot write restore file")?;
+  drop(f);
+  localmind_storage::Store::verify_snapshot(&incoming).map_err(|e|e.to_string())?;
+  let current=scratch.path().join("current.sqlite");
+  // Hold the storage mutex throughout the safety snapshot and restore.
+  let state=app.state::<AppStore>();
+  let mut db=state.lock().map_err(|_|"Storage unavailable")?;
+  db.snapshot(&current).map_err(|e|e.to_string())?;
+  let before=Zeroizing::new(read_limited(&current)?);
+  let encrypted=seal(&password,&before)?;
+  let mut random=[0u8;12];OsRng.fill_bytes(&mut random);
+  let name=format!("backup-{}.lmbak",random.iter().map(|v|format!("{v:02x}")).collect::<String>());
+  let mut out=tempfile::NamedTempFile::new_in(&dir).map_err(|_|"Cannot create recovery backup")?;
+  out.write_all(&encrypted).and_then(|_|out.as_file().sync_all()).map_err(|_|"Cannot write recovery backup")?;
+  out.persist_noclobber(dir.join(&name)).map_err(|_|"Cannot finalize recovery backup")?;
+  db.restore_snapshot(&incoming).map_err(|e|format!("Restore failed; recovery backup {name}: {e}"))?;
+  Ok(Backup{name,bytes:encrypted.len() as u64})
+ }).await.map_err(|e|e.to_string())?
+}

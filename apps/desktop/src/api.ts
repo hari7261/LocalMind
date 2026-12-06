@@ -53,4 +53,5 @@ export const backup={
  create:(password:string)=>invoke<Backup>('create_backup',{password}),
  list:()=>invoke<Backup[]>('list_backups'),
  verify:(name:string,password:string)=>invoke<void>('verify_backup',{name,password}),
+ restore:(name:string,password:string)=>invoke<Backup>('restore_backup',{name,password}),
 };
