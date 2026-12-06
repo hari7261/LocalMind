@@ -46,10 +46,14 @@ fn engine(app:&AppHandle)->Result<PathBuf,String>{
 }
 #[tauri::command] pub fn remove_model(state:State<'_,AppStore>,id:i64)->Result<(),String>{with_store(state,|s|s.remove_model(id))}
 #[tauri::command] pub fn list_documents(state:State<'_,AppStore>)->Result<Vec<Document>,String>{with_store(state,|s|s.documents())}
-#[tauri::command] pub fn import_document(state:State<'_,AppStore>,name:String,content:String)->Result<i64,String>{
- if content.len()>2_000_000{return Err("Document exceeds 2 MB".into())}
- let hash=format!("{:x}",Sha256::digest(content.as_bytes()));
- with_store(state,|s|s.import_document(&name,&hash,&content))
+#[tauri::command] pub async fn import_document(app:AppHandle,name:String,bytes:Vec<u8>)->Result<i64,String>{
+ if bytes.is_empty()||bytes.len()>5_000_000{return Err("Document must contain 1 byte to 5 MB".into())}
+ let extension=Path::new(&name).extension().and_then(|s|s.to_str()).unwrap_or("").to_ascii_lowercase();
+ tauri::async_runtime::spawn_blocking(move||{
+  let hash=format!("{:x}",Sha256::digest(&bytes));
+  let content=crate::document_worker::extract_isolated(&extension,bytes)?;
+  with_store(app.state::<AppStore>(),|s|s.import_document(&name,&hash,&content))
+ }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command] pub fn delete_document(state:State<'_,AppStore>,id:i64)->Result<(),String>{with_store(state,|s|s.delete_document(id))}
 #[tauri::command] pub fn search_documents(state:State<'_,AppStore>,query:String)->Result<Vec<Source>,String>{

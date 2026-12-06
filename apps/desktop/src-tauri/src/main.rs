@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod runtime;
+mod document_worker;
 use localmind_storage::{Conversation, Message, Store};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -27,6 +28,12 @@ struct SystemInfo { os: &'static str, architecture: &'static str, available_thre
 #[tauri::command]
 fn system_info() -> SystemInfo { SystemInfo { os: std::env::consts::OS, architecture:std::env::consts::ARCH, available_threads:std::thread::available_parallelism().ok().map(|n|n.get()), version:env!("CARGO_PKG_VERSION") } }
 fn main() {
+    let mut args=std::env::args();
+    let _=args.next();
+    if args.next().as_deref()==Some("--parse-document") {
+        document_worker::entry(args.next().as_deref().unwrap_or(""));
+        return;
+    }
     tauri::Builder::default()
         .setup(|app| {
             let dir=app.path().app_data_dir()?;
