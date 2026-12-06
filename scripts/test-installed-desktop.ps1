@@ -33,6 +33,13 @@ function Set-Value([string]$Name,[string]$Value) {
  $el = Find-Control $Name 'Edit'
  $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
 }
+function Assert-AssistantReply([string]$Expected,[int]$Seconds=330) {
+ $group=Find-Control 'Assistant response' 'Group' $Seconds
+ $textCondition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text)
+ $textNodes=$group.FindAll([System.Windows.Automation.TreeScope]::Descendants,$textCondition)
+ $actual=(@($textNodes | ForEach-Object { $_.Current.Name }) -join ' ').Trim()
+ if ($actual -notmatch $Expected) { throw "Assistant response did not match expected answer: $actual" }
+}
 function Start-App {
  $script:App = Start-Process $Exe.FullName -PassThru
  $null = Find-Control 'Workspace' 'Button' 90
@@ -64,12 +71,14 @@ try {
  Click 'Generate offline'
  # This control is rendered only for a persisted assistant response.
  Click 'Retrieved sources' 330
+ Assert-AssistantReply '\b42\b'
  Stop-App
  Start-App
  Click $Title
  $null=Find-Control 'Retrieved sources' 'Button' 40
+ Assert-AssistantReply '\b42\b' 40
  Stop-App
- Write-Output 'PASS: installed desktop, included model registration, actual chat response, restart persistence'
+ Write-Output 'PASS: installed desktop, included model registration, correct real-model answer, restart persistence'
 } finally {
  if ($App -and !$App.HasExited) { Stop-Process -Id $App.Id -Force -ErrorAction SilentlyContinue }
  # Only delete the unique installation directory generated for this run.

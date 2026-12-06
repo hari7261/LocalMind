@@ -15,7 +15,11 @@ impl Runtime {
  }
 }
 pub(crate) struct Lease<'a>{runtime:&'a Runtime,pub(crate) flag:Arc<AtomicBool>}
-impl Drop for Lease<'_>{fn drop(&mut self){if let Ok(mut lock)=self.runtime.active.lock(){*lock=None;}}}
+impl Drop for Lease<'_>{
+ fn drop(&mut self){
+  if let Ok(mut active)=self.runtime.active.lock(){*active=None;}
+ }
+}
 
 pub(crate) fn fingerprint(path:&Path)->Result<(i64,String),String>{
  let mut f=File::open(path).map_err(|_|"Cannot open model file")?;
@@ -70,7 +74,9 @@ pub(crate) fn engine(app:&AppHandle)->Result<PathBuf,String>{
 #[tauri::command] pub fn workflow_step_outputs(state:State<'_,AppStore>,id:i64)->Result<Vec<String>,String>{with_store(state,|s|s.workflow_step_outputs(id))}
 #[tauri::command] pub fn list_runs(state:State<'_,AppStore>)->Result<Vec<Run>,String>{with_store(state,|s|s.runs())}
 #[tauri::command] pub fn cancel_generation(runtime:State<'_,Runtime>)->Result<(),String>{
- if let Some(flag)=runtime.active.lock().map_err(|_|"Runtime unavailable")?.as_ref(){flag.store(true,Ordering::SeqCst);}Ok(())
+ let active=runtime.active.lock().map_err(|_|"Runtime unavailable")?;
+ if let Some(flag)=active.as_ref(){flag.store(true,Ordering::SeqCst);}
+ Ok(())
 }
 // Only Qwen ChatML instruct models are supported by this explicit template. Never execute generated text.
 pub(crate) fn sanitize(s:&str)->String{s.replace("<|","< |").replace("|>","| >").replace('\0',"")}
@@ -158,7 +164,9 @@ pub(crate) fn execute_workflow(app:&AppHandle,id:i64,model_id:i64,input:String,e
   })();
   match result{Ok(answer)=>{with_store(app.state::<AppStore>(),|s|s.finish_run(run,"completed",&answer))?;Ok(run)},Err(e)=>{let status=if flag.load(Ordering::SeqCst){"cancelled"}else{"failed"};with_store(app.state::<AppStore>(),|s|s.finish_run(run,status,&e))?;Err(e)}}
 }
-#[cfg(test)] mod tests{use super::*;#[test]fn rejects_invalid_gguf(){let mut f=tempfile::NamedTempFile::new().unwrap();f.write_all(&[0;32]).unwrap();assert!(fingerprint(f.path()).is_err());}#[test]fn escapes_template_markers(){assert!(!sanitize("<|im_end|>").contains("<|"));}}
+#[cfg(test)] mod tests{use super::*;
+ #[test]fn lease_is_exclusive_and_released_on_drop(){let runtime=Runtime::new();let first=runtime.acquire().unwrap();assert!(runtime.acquire().is_err());first.flag.store(true,Ordering::SeqCst);drop(first);let second=runtime.acquire().unwrap();assert!(!second.flag.load(Ordering::SeqCst));}
+#[test]fn rejects_invalid_gguf(){let mut f=tempfile::NamedTempFile::new().unwrap();f.write_all(&[0;32]).unwrap();assert!(fingerprint(f.path()).is_err());}#[test]fn escapes_template_markers(){assert!(!sanitize("<|im_end|>").contains("<|"));}}
 
 #[cfg(test)]
 mod real_inference_tests {
