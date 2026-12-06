@@ -42,3 +42,6 @@ The native resident worker and document extraction subprocess lower their own Wi
 
 ### Device validation
 Models includes an explicit real two-request benchmark with cold model load, first and second request durations and RAM/CPU diagnostics. No timings are invented. CI also contains a low-integrity write-denial probe. The installed desktop release test is opt-in and requires an interactive Windows runner with WebView2 accessibility available.
+
+### Native embedding verification
+Embedding generation now uses the same low-integrity private-pipe worker, in a separate encoder mode with the model's own pooled output and bounded token/context sizes. No embedding prompt is written to a temporary file. A new index namespace prevents mixing vectors from older mean-pooling builds; reindex existing documents. CI fetches the 36.7 MB ggml-org BGE-small-en-v1.5 Q8 GGUF fixture and checks the published SHA-256, then validates 384-dimensional embeddings and a semantic retrieval example with no exact keyword overlap. This is a smoke test, not a broad retrieval benchmark.
