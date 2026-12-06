@@ -29,6 +29,9 @@ jobs:
       - name: Compile native llama.cpp engine
         shell: pwsh
         run: ./scripts/build-engine.ps1
+      - name: Real Qwen model inference smoke test
+        shell: pwsh
+        run: ./scripts/test-native.ps1
       - name: Build unsigned Windows installer
         if: github.event_name == 'push'
         working-directory: apps/desktop
