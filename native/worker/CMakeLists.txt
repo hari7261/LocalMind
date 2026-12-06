@@ -13,3 +13,12 @@ endif()
 if(MSVC)
   target_compile_options(localmind-worker PRIVATE /utf-8)
 endif()
+
+# Expose a root-level build target for Visual Studio multi-project generators.
+# CMake resolves the nested llama.cpp target paths through project dependencies.
+foreach(required_target IN ITEMS llama-completion llama-embedding localmind-worker)
+  if(NOT TARGET ${required_target})
+    message(FATAL_ERROR "Required native target missing: ${required_target}")
+  endif()
+endforeach()
+add_custom_target(localmind-native-all DEPENDS llama-completion llama-embedding localmind-worker)
