@@ -35,6 +35,7 @@ fn embed(app:&AppHandle,model:&Model,texts:&[String],flag:&AtomicBool)->Result<V
  vectors.iter().map(|v|localmind_storage::embeddings::normalized(v).map_err(|e|e.to_string())).collect()
 }
 pub fn retrieve(app:&AppHandle,id:i64,query:&str,flag:&AtomicBool)->Result<Vec<Source>,String>{
+ crate::persistent::evict(app)?;
  let model=with_store(app.state::<AppStore>(),|s|s.model(id))?;
  verify(&model)?;
  let status=with_store(app.state::<AppStore>(),|s|s.embedding_status(&model.sha256))?;
@@ -46,6 +47,7 @@ pub fn retrieve(app:&AppHandle,id:i64,query:&str,flag:&AtomicBool)->Result<Vec<S
 #[tauri::command]pub async fn index_document(app:AppHandle,document_id:i64,model_id:i64)->Result<usize,String>{
  tauri::async_runtime::spawn_blocking(move||{
   let runtime=app.state::<Runtime>();let lease=runtime.acquire()?;
+  crate::persistent::evict(&app)?;
   let model=with_store(app.state::<AppStore>(),|s|s.model(model_id))?;verify(&model)?;
   let chunks=with_store(app.state::<AppStore>(),|s|s.embedding_chunks(document_id,&model.sha256))?;
   let mut count=0;

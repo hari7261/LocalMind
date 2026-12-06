@@ -71,3 +71,15 @@ export const schedules={
  create:(workflowId:number,modelId:number,input:string,nextAt:number,intervalSeconds:number|null)=>invoke<number>('create_schedule',{workflowId,modelId,input,nextAt,intervalSeconds}),
  remove:(id:number)=>invoke<void>('delete_schedule',{id}),
 };
+
+export type VaultStatus={encrypted:boolean;legacy_copy_present:boolean};
+export const vault={
+ status:()=>invoke<VaultStatus>('vault_status'),
+ removeLegacy:()=>invoke<void>('remove_legacy_copy'),
+};
+
+export type CacheStatus={loaded:boolean;model_name:string|null;busy:boolean};
+export const cache={
+ status:()=>invoke<CacheStatus>('cache_status'),
+ unload:()=>invoke<void>('unload_model'),
+};

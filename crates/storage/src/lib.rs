@@ -158,3 +158,5 @@ pub mod backups;
 pub mod embeddings;
 
 pub mod schedules;
+
+pub mod protected;

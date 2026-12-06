@@ -10,6 +10,8 @@ pub struct Guard {
  pub child:Child,
  #[cfg(windows)] job:HANDLE,
 }
+// The job handle is owned by this guard, not thread-affine, and may be closed by its new owner.
+#[cfg(windows)] unsafe impl Send for Guard {}
 impl Guard {
  pub fn spawn(cmd:&mut Command,bytes:usize)->Result<Self,String>{
   #[cfg(windows)] unsafe {
