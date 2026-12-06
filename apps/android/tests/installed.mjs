@@ -18,8 +18,13 @@ adb("push", fixture, `/sdcard/Download/${fixtureName}`);
 shell("content", "call", "--uri", "content://media", "--method", "scan_file",
   "--arg", `/sdcard/Download/${fixtureName}`);
 
-const [device] = await _android.devices();
-assert.ok(device, "ADB did not detect the Android emulator");
+async function emulator() {
+  const [connected] = await _android.devices();
+  assert.ok(connected, "ADB did not detect the Android emulator");
+  return connected;
+}
+
+let device = await emulator();
 
 async function launch() {
   shell("am", "start", "-W", "-n", `${appId}/.MainActivity`);
@@ -93,8 +98,14 @@ try {
   await page.getByText("Generation stopped.", { exact: true }).waitFor();
   console.log("Generation cancellation passed");
 
+  const oldPid = shell("pidof", appId).trim();
+  const closed = page.waitForEvent("close", { timeout: 20_000 });
   shell("am", "force-stop", appId);
+  await closed;
+  await device.close();
+  device = await emulator();
   page = await launch();
+  assert.notEqual(shell("pidof", appId).trim(), oldPid, "Android did not start a new app process");
   await button(page, "History").click();
   const arithmetic = page.locator("article").filter({ hasText: "What is 2 + 2?" });
   await button(arithmetic, "Open chat").click();
