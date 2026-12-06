@@ -9,7 +9,7 @@ const IDLE:Duration=Duration::from_secs(120);
 const TIMEOUT:Duration=Duration::from_secs(300);
 const MAX_OUTPUT:usize=128*1024;
 #[derive(Clone,Serialize)]struct Chunk{conversation_id:i64,text:String}
-#[derive(Serialize)]pub struct CacheStatus{loaded:bool,model_name:Option<String>}
+#[derive(Serialize)]pub struct CacheStatus{loaded:bool,model_name:Option<String>,busy:bool}
 pub struct Worker{
  guard:Guard, input:ChildStdin, rx:Receiver<Result<(u8,Vec<u8>),String>>,
  model:Model, last_used:Instant, _model_lock:File,
@@ -97,8 +97,11 @@ pub fn evict_idle(app:&AppHandle){
  let _lease=runtime.acquire()?;let mut cache=runtime.cache.lock().map_err(|_|"Model cache unavailable")?;*cache=None;Ok(())
 }
 #[tauri::command]pub fn cache_status(runtime:State<'_,Runtime>)->Result<CacheStatus,String>{
- let cache=runtime.cache.try_lock().map_err(|_|"Model cache is busy")?;
- Ok(CacheStatus{loaded:cache.is_some(),model_name:cache.as_ref().map(|w|w.model.name.clone())})
+ match runtime.cache.try_lock(){
+  Ok(cache)=>Ok(CacheStatus{loaded:cache.is_some(),model_name:cache.as_ref().map(|w|w.model.name.clone()),busy:false}),
+  Err(std::sync::TryLockError::WouldBlock)=>Ok(CacheStatus{loaded:false,model_name:None,busy:true}),
+  Err(_)=>Err("Model cache unavailable".into())
+ }
 }
 #[cfg(test)]mod tests{
  use super::*;

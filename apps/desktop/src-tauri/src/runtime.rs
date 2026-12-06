@@ -43,7 +43,11 @@ pub(crate) fn engine(app:&AppHandle)->Result<PathBuf,String>{
   with_store(app.state::<AppStore>(),|s|s.register_model(&name,path.to_str().ok_or(localmind_storage::Error::Invalid("Non-Unicode path"))?,bytes,&sha))
  }).await.map_err(|e|e.to_string())?
 }
-#[tauri::command] pub fn remove_model(state:State<'_,AppStore>,id:i64)->Result<(),String>{with_store(state,|s|s.remove_model(id))}
+#[tauri::command] pub fn remove_model(app:AppHandle,id:i64)->Result<(),String>{
+ let runtime=app.state::<Runtime>();let _lease=runtime.acquire()?;
+ crate::persistent::evict(&app)?;
+ with_store(app.state::<AppStore>(),|s|s.remove_model(id))
+}
 #[tauri::command] pub fn list_documents(state:State<'_,AppStore>)->Result<Vec<Document>,String>{with_store(state,|s|s.documents())}
 #[tauri::command] pub async fn import_document(app:AppHandle,name:String,bytes:Vec<u8>,ocr:bool)->Result<i64,String>{
  if bytes.is_empty()||bytes.len()>5_000_000{return Err("Document must contain 1 byte to 5 MB".into())}

@@ -78,7 +78,7 @@ export const vault={
  removeLegacy:()=>invoke<void>('remove_legacy_copy'),
 };
 
-export type CacheStatus={loaded:boolean;model_name:string|null};
+export type CacheStatus={loaded:boolean;model_name:string|null;busy:boolean};
 export const cache={
  status:()=>invoke<CacheStatus>('cache_status'),
  unload:()=>invoke<void>('unload_model'),

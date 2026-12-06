@@ -8,3 +8,5 @@ publish.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+
+zeroize = "1"

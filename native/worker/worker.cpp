@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -45,7 +46,7 @@ bool generate(llama_model* model,const std::string& prompt,int threads){
    if(!llama_batch_ext_set_pos(batch.get(),idx,&p))return false;
   }
   if(!llama_batch_ext_set_output_logits(batch.get(),n-1,true))return false;
-  return llama_decode_ext(ctx.get(),batch.get())==0;
+  return llama_process(ctx.get(),LLAMA_PROCESS_TYPE_DECODE,batch.get())==0;
  };
  if(!decode(tokens.data(),count,0))return error("Prompt evaluation failed");
  auto sp=llama_sampler_chain_default_params();

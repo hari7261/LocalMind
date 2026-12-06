@@ -2,9 +2,15 @@
 use super::{Error,Result,Store};
 use rusqlite::{params,Connection};
 use std::path::Path;
+use zeroize::Zeroizing;
 const TABLES:&[&str]=&["conversations","messages","message_sources","models","documents","chunks","chunk_embeddings","workflows","workflow_steps","workflow_runs","workflow_run_steps","agents","agent_runs","agent_steps","workflow_schedules"];
-fn raw_key(key:&[u8;32])->String{
- format!("x'{}'",key.iter().map(|b|format!("{b:02x}")).collect::<String>())
+fn raw_key(key:&[u8;32])->Zeroizing<String>{
+ use std::fmt::Write;
+ let mut s=Zeroizing::new(String::with_capacity(67));
+ s.push_str("x'");
+ for b in key{let _=write!(&mut *s,"{b:02x}");}
+ s.push('\'');
+ s
 }
 fn integrity(c:&Connection)->Result<()>{
  let value:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0))?;
@@ -18,7 +24,8 @@ impl Store{
   let conn=Connection::open(path)?;
   let cipher:String=conn.query_row("PRAGMA cipher_version",[],|r|r.get(0))?;
   if cipher.is_empty(){return Err(Error::Invalid("SQLCipher is not available"))}
-  conn.pragma_update(None,"key",raw_key(key))?;
+  let raw=raw_key(key);
+  conn.pragma_update(None,"key",raw.as_str())?;
   conn.pragma_update(None,"temp_store","MEMORY")?;
   conn.query_row("SELECT count(*) FROM sqlite_master",[],|r|r.get::<_,i64>(0))?;
   Self::initialize(conn)
