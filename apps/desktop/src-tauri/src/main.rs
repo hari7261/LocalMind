@@ -2,6 +2,7 @@
 mod runtime;
 mod document_worker;
 mod agent;
+mod process_guard;
 use localmind_storage::{Conversation, Message, Store};
 use serde::Serialize;
 use std::sync::Mutex;

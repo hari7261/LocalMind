@@ -74,23 +74,22 @@ pub fn entry(ext:&str){
  let result=io::stdin().lock().take((MAX_INPUT+1) as u64).read_to_end(&mut bytes).map_err(|_|"Failed to read document".to_string()).and_then(|_|extract(ext,&bytes));
  let _=serde_json::to_writer(io::stdout().lock(),&result);
 }
-struct Guard(Child);
-impl Drop for Guard{fn drop(&mut self){let _=self.0.kill();let _=self.0.wait();}}
+
 pub fn extract_isolated(ext:&str,bytes:Vec<u8>)->Result<String,String>{
  if !matches!(ext,"txt"|"md"|"csv"|"pdf"|"docx"|"xlsx"){return Err("Unsupported document format".into())}
  let exe=std::env::current_exe().map_err(|_|"Cannot locate extraction worker")?;
  let mut cmd=Command::new(exe);
  cmd.arg("--parse-document").arg(ext).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
- let mut guard=Guard(cmd.spawn().map_err(|_|"Cannot launch extraction worker")?);
- let mut input=guard.0.stdin.take().ok_or("Missing worker input")?;
- let output=guard.0.stdout.take().ok_or("Missing worker output")?;
+ let mut guard=crate::process_guard::Guard::spawn(&mut cmd,512*1024*1024)?;
+ let mut input=guard.child.stdin.take().ok_or("Missing worker input")?;
+ let output=guard.child.stdout.take().ok_or("Missing worker output")?;
  let writer=thread::spawn(move||input.write_all(&bytes));
  let reader=thread::spawn(move||{let mut v=Vec::new();output.take((MAX_OUTPUT*6+1024) as u64).read_to_end(&mut v).map(|_|v)});
  let start=Instant::now();
  let result=loop {
   if start.elapsed()>Duration::from_secs(30){break Err("Document extraction timed out".to_string())}
-  match guard.0.try_wait(){
+  match guard.child.try_wait(){
    Ok(Some(s)) if s.success()=>break Ok(()),
    Ok(Some(_))=>break Err("Document extraction worker failed".into()),
    Ok(None)=>thread::sleep(Duration::from_millis(50)),
