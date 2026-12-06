@@ -10,8 +10,36 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{"label":"main","title":"LocalMind","width":1100,"height":740,"minWidth":760,"minHeight":520}],
-    "security": {"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'"}
+    "windows": [
+      {
+        "label": "main",
+        "title": "LocalMind",
+        "width": 1100,
+        "height": 740,
+        "minWidth": 760,
+        "minHeight": 520
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'"
+    }
   },
-  "bundle": {"active":true,"targets":["nsis"],"icon":["icons/icon.ico","icons/icon.png"],"windows":{"webviewInstallMode":{"type":"offlineInstaller"}}}
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
+      }
+    },
+    "resources": [
+      "native/*"
+    ]
+  }
 }

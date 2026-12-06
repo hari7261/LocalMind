@@ -10,3 +10,5 @@
 .env.*
 !.env.example
 .DS_Store
+apps/desktop/src-tauri/native/*.exe
+apps/desktop/src-tauri/native/llama.cpp-LICENSE.txt
