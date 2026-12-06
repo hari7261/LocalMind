@@ -120,3 +120,21 @@ pub fn evict_idle(app:&AppHandle){
   assert_eq!(w.guard.child.id(),pid);
  }
 }
+
+#[derive(Serialize)]pub struct Benchmark{model_name:String,load_ms:u64,first_ms:u64,second_ms:u64,first_output_bytes:usize,second_output_bytes:usize,logical_threads:usize,total_memory:u64,available_memory:u64}
+#[tauri::command]pub async fn benchmark_model(app:AppHandle,model_id:i64)->Result<Benchmark,String>{
+ tauri::async_runtime::spawn_blocking(move||{
+  let runtime=app.state::<Runtime>();let lease=runtime.acquire()?;
+  evict(&app)?;
+  let model=crate::with_store(app.state::<crate::AppStore>(),|s|s.model(model_id))?;
+  let (total_memory,available_memory)=crate::process_guard::memory_status()?;
+  let logical_threads=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1);
+  let start=Instant::now();let mut worker=Worker::start(&binary(&app)?,&model,&lease.flag)?;
+  let load_ms=start.elapsed().as_millis() as u64;
+  let prompt=|n|format!("<|im_start|>system\nAnswer with the number only.<|im_end|>\n<|im_start|>user\nWhat number is {n}? /no_think<|im_end|>\n<|im_start|>assistant\n");
+  let start=Instant::now();let a=worker.request(&prompt(42),&lease.flag,|_|{})?;let first_ms=start.elapsed().as_millis() as u64;
+  let start=Instant::now();let b=worker.request(&prompt(73),&lease.flag,|_|{})?;let second_ms=start.elapsed().as_millis() as u64;
+  if !a.contains("42")||!b.contains("73"){return Err("Model did not pass the basic correctness benchmark".into())}
+  Ok(Benchmark{model_name:model.name,load_ms,first_ms,second_ms,first_output_bytes:a.len(),second_output_bytes:b.len(),logical_threads,total_memory,available_memory})
+ }).await.map_err(|e|e.to_string())?
+}

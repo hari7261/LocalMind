@@ -39,3 +39,6 @@ Schema 6 introduces immutable saved graph definitions, deterministic case-insens
 
 ### Worker security hardening
 The native resident worker and document extraction subprocess lower their own Windows mandatory integrity level before handling model/document data, and disable child process creation and extension points. The host clears inherited environment variables and uses an explicit system DLL search environment for guarded subprocesses. Tests check denial of writes to a normal user-owned probe file. This is defense-in-depth, not an AppContainer: low integrity does not prohibit reads or network access, and the upstream embedding executable has job/environment limits only. WinRT OCR at low integrity must be tested. No full OS sandbox claim.
+
+### Device validation
+Models includes an explicit real two-request benchmark with cold model load, first and second request durations and RAM/CPU diagnostics. No timings are invented. CI also contains a low-integrity write-denial probe. The installed desktop release test is opt-in and requires an interactive Windows runner with WebView2 accessibility available.

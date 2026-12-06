@@ -1,0 +1,73 @@
+param([Parameter(Mandatory=$true)][string]$Installer)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$Install = Join-Path $env:TEMP ('localmind-e2e-' + [Guid]::NewGuid().ToString('N'))
+$Installer = (Resolve-Path $Installer).Path
+$App = $null
+$Title = 'Release verification ' + [Guid]::NewGuid().ToString('N')
+function Find-Control([string]$Name,[string]$Kind,[int]$Seconds=40) {
+ $until = [DateTime]::UtcNow.AddSeconds($Seconds)
+ do {
+  $App.Refresh()
+  if ($App.HasExited) { throw 'Desktop application exited' }
+  if ($App.MainWindowHandle -ne [IntPtr]::Zero) {
+   $root = [Windows.Automation.AutomationElement]::FromHandle($App.MainWindowHandle)
+   $nameCondition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,$Name)
+   $type = [Windows.Automation.ControlType]::$Kind
+   $kindCondition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,$type)
+   $condition = New-Object Windows.Automation.AndCondition($nameCondition,$kindCondition)
+   $found = $root.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+   if ($null -ne $found -and $found.Current.IsEnabled) { return $found }
+  }
+  Start-Sleep -Milliseconds 500
+ } while ([DateTime]::UtcNow -lt $until)
+ throw "Missing or disabled UI element: $Name ($Kind)"
+}
+function Click([string]$Name,[int]$Seconds=40) {
+ $el = Find-Control $Name 'Button' $Seconds
+ $el.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+function Set-Value([string]$Name,[string]$Value) {
+ $el = Find-Control $Name 'Edit'
+ $el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
+}
+function Start-App {
+ $script:App = Start-Process $Exe.FullName -PassThru
+ $null = Find-Control 'Workspace' 'Button' 90
+}
+function Stop-App {
+ if ($App -and !$App.HasExited) {
+  $null=$App.CloseMainWindow()
+  if (!$App.WaitForExit(15000)) { throw 'Desktop did not shut down cleanly' }
+ }
+}
+try {
+ $p=Start-Process $Installer -ArgumentList "/S /D=$Install" -Wait -PassThru
+ if ($p.ExitCode -ne 0) { throw "Installer failed: $($p.ExitCode)" }
+ $Exe=Get-ChildItem $Install -Recurse -Filter 'localmind-desktop.exe' | Select-Object -First 1
+ if (!$Exe) { throw 'Installed desktop binary not found' }
+ foreach ($file in @('localmind-worker.exe','llama-embedding.exe','Qwen3-0.6B-Q8_0.gguf')) {
+  if (!(Get-ChildItem $Install -Recurse -Filter $file | Select-Object -First 1)) { throw "Offline resource missing: $file" }
+ }
+ Start-App
+ Click 'Models'
+ Click 'Register included model' 180
+ Click 'Workspace'
+ Set-Value 'New conversation' $Title
+ Click 'Create'
+ $null=Find-Control $Title 'Button'
+ Set-Value 'Message' 'Answer with the number only: what number is 42?'
+ Click 'Generate offline'
+ # This control is rendered only for a persisted assistant response.
+ Click 'Retrieved sources' 330
+ Stop-App
+ Start-App
+ Click $Title
+ $null=Find-Control 'Retrieved sources' 'Button' 40
+ Stop-App
+ Write-Output 'PASS: installed desktop, included model registration, actual chat response, restart persistence'
+} finally {
+ if ($App -and !$App.HasExited) { Stop-Process -Id $App.Id -Force -ErrorAction SilentlyContinue }
+ # Only delete the unique installation directory generated for this run.
+ if (Test-Path $Install) { Remove-Item $Install -Recurse -Force }
+}

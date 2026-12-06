@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core';
 export type Conversation={id:number;title:string;updated_at:string};
 export type Message={id:number;role:'user'|'assistant';content:string;created_at:string};
-export type SystemInfo={os:string;architecture:string;available_threads:number|null;version:string};
+export type SystemInfo={os:string;architecture:string;available_threads:number|null;version:string;total_memory:number|null;available_memory:number|null};
 export const api={
   list:()=>invoke<Conversation[]>('list_conversations'),
   create:(title:string)=>invoke<number>('create_conversation',{title}),
@@ -92,3 +92,6 @@ export const graphs={
  get:(id:number)=>invoke<WorkflowGraph|null>('get_graph',{id}),
  trace:(id:number)=>invoke<GraphTrace[]>('get_trace',{id}),
 };
+
+export type Benchmark={model_name:string;load_ms:number;first_ms:number;second_ms:number;first_output_bytes:number;second_output_bytes:number;logical_threads:number;total_memory:number;available_memory:number};
+export const benchmark=(modelId:number)=>invoke<Benchmark>('benchmark_model',{modelId});
