@@ -1,7 +1,7 @@
-use localmind_storage::{Store,runtime::{Model,Source,Document,Workflow,Run}};
+use localmind_storage::{runtime::{Model,Source,Document,Workflow,Run}};
 use serde::Serialize;
 use sha2::{Digest,Sha256};
-use std::{fs::File,io::{Read,Write},path::{Path,PathBuf},process::{Command,Stdio,Child},sync::{Mutex,Arc,atomic::{AtomicBool,Ordering}},time::{Duration,Instant},thread};
+use std::{fs::File,io::{Read,Write},path::{Path,PathBuf},process::{Command,Stdio},sync::{Mutex,Arc,atomic::{AtomicBool,Ordering}},time::{Duration,Instant},thread};
 use tauri::{AppHandle,Manager,State,Emitter};
 use crate::{AppStore,with_store};
 
@@ -103,7 +103,7 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
  let result=loop{
   if flag.load(Ordering::SeqCst){break Err("Cancelled".to_string())}
   if start.elapsed()>Duration::from_secs(300){break Err("Inference timed out".to_string())}
-  match child.0.try_wait(){Ok(Some(s)) if s.success()=>break Ok(()),Ok(Some(_))=>break Err("Native inference failed; check model compatibility and memory".into()),Ok(None)=>thread::sleep(Duration::from_millis(50)),Err(_)=>break Err("Cannot monitor inference".into())}
+  match child.child.try_wait(){Ok(Some(s)) if s.success()=>break Ok(()),Ok(Some(_))=>break Err("Native inference failed; check model compatibility and memory".into()),Ok(None)=>thread::sleep(Duration::from_millis(50)),Err(_)=>break Err("Cannot monitor inference".into())}
  };
  drop(child);
  let bytes=reader.join().map_err(|_|"Output reader failed")?.map_err(|_|"Cannot read inference output")?;
@@ -155,6 +155,7 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
 #[cfg(test)]
 mod real_inference_tests {
  use super::*;
+ use localmind_storage::Store;
  #[test]
  #[ignore = "requires an actual native executable and verified GGUF fixture"]
  fn native_model_chat_and_cancel() {

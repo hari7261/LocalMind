@@ -1,5 +1,5 @@
 //! Document extraction runs in a separate process. No paths or network endpoints are accepted.
-use std::{io::{self,Cursor,Read,Write},process::{Command,Stdio,Child},thread,time::{Duration,Instant}};
+use std::{io::{self,Cursor,Read,Write},process::{Command,Stdio},thread,time::{Duration,Instant}};
 const MAX_INPUT:usize=5_000_000;
 const MAX_OUTPUT:usize=2_000_000;
 const MAX_ARCHIVE:u64=32_000_000;
