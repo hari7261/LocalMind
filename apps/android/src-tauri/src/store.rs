@@ -136,7 +136,8 @@ pub fn insert_document(db: &mut Connection, name: &str, text: &str) -> Result<i6
         for (section, start) in (0..chars.len()).step_by(520).enumerate() {
             let end = (start + 620).min(chars.len());
             let piece: String = chars[start..end].iter().collect();
-            insert.execute(params![id, section + 1, piece])?;
+            let ordinal = section as i64 + 1;
+            insert.execute(params![id, ordinal, piece])?;
             if end == chars.len() {
                 break;
             }
