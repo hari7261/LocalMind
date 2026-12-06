@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""Exercise the installed Tauri app using Android accessibility and the system picker."""
+"""Drive system activities outside the LocalMind WebView."""
 
 import re
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-
-PACKAGE = "com.localmind.android"
-FIXTURE = "localmind-offline-fixture.txt"
-CODE = "ORCHID-742"
-
 
 def adb(*args, binary=False):
     return subprocess.check_output(["adb", *args], text=not binary, timeout=35)
@@ -75,59 +70,9 @@ def tap(label, limit=35):
     tap_node(wait(control, limit, label))
 
 
-def type_text(label, text):
-    tap(label)
-    shell("input", "text", text.replace(" ", "%s"))
-
-
-def dismiss_keyboard():
-    keyboard = shell("dumpsys", "input_method")
-    if "mInputShown=true" in keyboard or "mIsInputViewShown=true" in keyboard:
-        shell("input", "keyevent", "KEYCODE_BACK")
-
-
-def start():
-    shell("am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
-    seen("LocalMind")
-
-
-def answer(marker, timeout=250):
+def pick(fixture_name):
     try:
-        seen(marker, timeout, contains=True)
-        seen("New chat", 270)
-    except AssertionError:
-        raise AssertionError(f"No expected completed answer containing {marker!r}") from None
-
-
-def main():
-    apk, fixture = sys.argv[1:]
-    adb("install", "-r", apk)
-    shell("cmd", "connectivity", "airplane-mode", "enable")
-    shell("svc", "wifi", "disable")
-    shell("svc", "data", "disable")
-    assert shell("settings", "get", "global", "airplane_mode_on").strip() == "1"
-    adb("push", fixture, f"/sdcard/Download/{FIXTURE}")
-    shell("content", "call", "--uri", "content://media", "--method", "scan_file",
-          "--arg", f"/sdcard/Download/{FIXTURE}")
-
-    start()
-    tap("Settings")
-    tap("Response token limit")
-    tap("64")
-    tap("Chat")
-    type_text("Message", "What is 2 + 2? Reply with only the answer.")
-    dismiss_keyboard()
-    tap("Send")
-    wait(lambda tree: any(
-        re.search(r"(?:^|=)\s*\*{0,2}4\*{0,2}(?:[.\s]|$)", text)
-        for node in tree.iter("node") for text in labels(node)
-    ), 250, "arithmetic response from bundled model")
-    seen("New chat", 270)
-
-    tap("Library")
-    tap("Import document")
-    try:
-        file_node = seen(FIXTURE, 15)
+        file_node = seen(fixture_name, 15)
     except AssertionError:
         tree = snapshot()
         roots = find(tree, "Show roots")
@@ -136,64 +81,21 @@ def main():
         if roots is not None:
             tap_node(roots)
         tap("Downloads")
-        file_node = seen(FIXTURE)
+        file_node = seen(fixture_name)
     tap_node(file_node)
-    seen("Document indexed.")
-    tap("Preview")
-    seen(CODE, contains=True)
-    type_text("Search indexed documents", "ORCHID")
-    dismiss_keyboard()
-    tap("Search")
-    seen(CODE, contains=True)
-    tap("Ask document")
-    type_text("Message", "What is the vault code?")
-    dismiss_keyboard()
-    tap("Send")
-    answer(CODE)
-    seen("Retrieved excerpts", contains=True)
-    seen(FIXTURE, contains=True)
 
-    tap("Summary")
-    answer("Retrieved excerpts")
 
-    tap("Settings")
-    tap("Response token limit")
-    tap("384")
-    tap("Chat")
-    tap("New chat")
-    type_text("Message", "Write a long story about a garden.")
-    dismiss_keyboard()
-    send = seen("Send")
-    tap_node(send)
-    # The composer swaps Send for Stop in the same action area. Avoid waiting
-    # for accessibility idleness while generated tokens update the WebView.
-    time.sleep(1)
-    tap_node(send)
-    seen("Generation stopped.", 45)
-    tap("History")
-    seen("What is 2 + 2?", contains=True)
-
-    shell("am", "force-stop", PACKAGE)
-    start()
-    tap("History")
-    seen("What is 2 + 2?", contains=True)
-    tap("Open chat")
-    seen("You")
-    tap("Library")
-    seen(FIXTURE)
-    tap("Delete document")
-    tap("OK")
-    wait(lambda tree: find(tree, FIXTURE) is None, description="document deletion")
-
-    tap("History")
-    tap("Share chat")
+def share():
     wait(lambda tree: any("chooser" in node.get("resource-id", "").lower()
                           for node in tree.iter("node")), description="Android share sheet")
     shell("input", "keyevent", "KEYCODE_BACK")
-    tap("Delete chat")
-    tap("OK")
-    print("Installed APK passed offline inference, cancellation, document retrieval, persistence, sharing and deletion.")
 
 
 if __name__ == "__main__":
-    main()
+    stage, fixture = sys.argv[1:]
+    if stage == "pick":
+        pick(fixture)
+    elif stage == "share":
+        share()
+    else:
+        raise ValueError(f"Unknown activity stage {stage}")

@@ -23,8 +23,13 @@ android {
         applicationId = "com.localmind.android"
         minSdk = 26
         targetSdk = 36
+        buildConfigField("boolean", "EMULATOR_WEBVIEW_TEST", "false")
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    productFlavors.named("x86_64") {
+        val enabled = providers.environmentVariable("LOCALMIND_EMULATOR_TEST").orNull == "1"
+        buildConfigField("boolean", "EMULATOR_WEBVIEW_TEST", enabled.toString())
     }
     buildTypes {
         getByName("debug") {

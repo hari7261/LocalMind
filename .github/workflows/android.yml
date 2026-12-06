@@ -38,6 +38,9 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: ''
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Install Android build tools
         run: |
           sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
@@ -50,6 +53,8 @@ jobs:
       - name: Build offline llama.cpp libraries and verify the bundled model
         run: scripts/android/prepare.sh arm64-v8a x86_64
       - name: Build release APKs
+        env:
+          LOCALMIND_EMULATOR_TEST: '1'
         working-directory: apps/android
         run: npm run tauri -- android build --ci --apk --split-per-abi --target aarch64 x86_64
       - name: Sign and validate APKs
