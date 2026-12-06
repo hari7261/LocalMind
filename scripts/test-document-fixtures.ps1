@@ -13,12 +13,19 @@ function Parse-Document([string]$Mode,[byte[]]$Bytes) {
  $Info.RedirectStandardInput=$true
  $Info.RedirectStandardOutput=$true
  $Info.RedirectStandardError=$true
- $p=[Diagnostics.Process]::Start($Info)
+ # Windows PowerShell's Process can emit the console input encoding preamble
+ # when it creates StandardInput. Keep the fixture's binary prefix intact.
+ $oldEncoding=[Console]::InputEncoding
+ try {
+  [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
+  $p=[Diagnostics.Process]::Start($Info)
+ } finally { [Console]::InputEncoding=$oldEncoding }
  try {
   $read=$p.StandardOutput.ReadToEndAsync()
   $err=$p.StandardError.ReadToEndAsync()
-  $p.StandardInput.BaseStream.Write($Bytes,0,$Bytes.Length)
-  $p.StandardInput.Close()
+  $inputPipe=$p.StandardInput.BaseStream
+  $inputPipe.Write($Bytes,0,$Bytes.Length)
+  $inputPipe.Dispose()
   if (!$p.WaitForExit(130000)) { $p.Kill();throw "Parser timed out: $Mode" }
   if ($p.ExitCode -ne 0) { throw "Parser failed: $Mode $($err.Result)" }
   $raw=$read.Result
