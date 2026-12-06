@@ -4,6 +4,8 @@ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $Install = Join-Path $env:TEMP ('localmind-e2e-' + [Guid]::NewGuid().ToString('N'))
 $Installer = (Resolve-Path $Installer).Path
 $App = $null
+$AppData = Join-Path $env:APPDATA 'com.localmind.desktop'
+if (Test-Path $AppData) { throw 'Use a disposable Windows profile with no existing LocalMind workspace' }
 $Title = 'Release verification ' + [Guid]::NewGuid().ToString('N')
 function Find-Control([string]$Name,[string]$Kind,[int]$Seconds=40) {
  $until = [DateTime]::UtcNow.AddSeconds($Seconds)
@@ -11,12 +13,12 @@ function Find-Control([string]$Name,[string]$Kind,[int]$Seconds=40) {
   $App.Refresh()
   if ($App.HasExited) { throw 'Desktop application exited' }
   if ($App.MainWindowHandle -ne [IntPtr]::Zero) {
-   $root = [Windows.Automation.AutomationElement]::FromHandle($App.MainWindowHandle)
-   $nameCondition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,$Name)
-   $type = [Windows.Automation.ControlType]::$Kind
-   $kindCondition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,$type)
-   $condition = New-Object Windows.Automation.AndCondition($nameCondition,$kindCondition)
-   $found = $root.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+   $root = [System.Windows.Automation.AutomationElement]::FromHandle($App.MainWindowHandle)
+   $nameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$Name)
+   $type = [System.Windows.Automation.ControlType]::$Kind
+   $kindCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,$type)
+   $condition = New-Object System.Windows.Automation.AndCondition($nameCondition,$kindCondition)
+   $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
    if ($null -ne $found -and $found.Current.IsEnabled) { return $found }
   }
   Start-Sleep -Milliseconds 500
@@ -25,11 +27,11 @@ function Find-Control([string]$Name,[string]$Kind,[int]$Seconds=40) {
 }
 function Click([string]$Name,[int]$Seconds=40) {
  $el = Find-Control $Name 'Button' $Seconds
- $el.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+ $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 function Set-Value([string]$Name,[string]$Value) {
  $el = Find-Control $Name 'Edit'
- $el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
+ $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
 }
 function Start-App {
  $script:App = Start-Process $Exe.FullName -PassThru
@@ -72,4 +74,5 @@ try {
  if ($App -and !$App.HasExited) { Stop-Process -Id $App.Id -Force -ErrorAction SilentlyContinue }
  # Only delete the unique installation directory generated for this run.
  if (Test-Path $Install) { Remove-Item $Install -Recurse -Force }
+
 }

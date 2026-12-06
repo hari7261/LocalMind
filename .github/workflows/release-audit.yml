@@ -1,6 +1,15 @@
 name: Release dependency and license audit
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - '**/package.json'
+      - '**/package-lock.json'
+      - 'licenses/**'
+      - 'scripts/release-inventory.ps1'
+      - '.github/workflows/release-audit.yml'
 permissions:
   contents: read
 jobs:
