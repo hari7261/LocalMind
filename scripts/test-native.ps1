@@ -18,3 +18,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Real inference smoke test failed' }
 $env:LOCALMIND_TEST_PERSISTENT = Join-Path $Root 'apps/desktop/src-tauri/native/localmind-worker.exe'
 cargo test -p localmind-desktop persistent_model_reuse -- --ignored --nocapture
 if ($LASTEXITCODE -ne 0) { throw 'Persistent model smoke test failed' }
+
+$Embedding = Join-Path $Fixture 'bge-small-en-v1.5-q8_0.gguf'
+$EmbeddingHash = 'f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804'
+if (!(Test-Path $Embedding)) {
+ curl.exe --fail --location --retry 2 --max-time 300 --output $Embedding https://huggingface.co/ggml-org/bge-small-en-v1.5-Q8_0-GGUF/resolve/main/bge-small-en-v1.5-q8_0.gguf
+ if ($LASTEXITCODE -ne 0) { throw 'Embedding fixture download failed' }
+}
+if ((Get-FileHash $Embedding -Algorithm SHA256).Hash.ToLowerInvariant() -ne $EmbeddingHash) { throw 'Embedding fixture digest mismatch' }
+$env:LOCALMIND_TEST_EMBEDDING = $Embedding
+cargo test -p localmind-desktop real_semantic_retrieval -- --ignored --nocapture
+if ($LASTEXITCODE -ne 0) { throw 'Real semantic retrieval test failed' }

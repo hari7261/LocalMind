@@ -17,7 +17,7 @@ pub struct Worker{
 fn read_frame(reader:&mut impl Read)->Result<(u8,Vec<u8>),String>{
  let mut hdr=[0u8;5];reader.read_exact(&mut hdr).map_err(|_|"Native worker disconnected")?;
  let n=u32::from_le_bytes(hdr[1..].try_into().unwrap()) as usize;
- if n>65536||hdr[0]>3||matches!(hdr[0],0|2)&&n!=0{return Err("Invalid native frame".into())}
+ if n>65536||hdr[0]>4||matches!(hdr[0],0|2)&&n!=0{return Err("Invalid native frame".into())}
  let mut data=vec![0;n];reader.read_exact(&mut data).map_err(|_|"Truncated native frame")?;Ok((hdr[0],data))
 }
 fn lock_model(path:&Path)->Result<File,String>{
@@ -31,10 +31,11 @@ fn verify(model:&Model)->Result<(),String>{
 }
 pub fn binary(app:&AppHandle)->Result<PathBuf,String>{Ok(app.path().resource_dir().map_err(|e|e.to_string())?.join("native").join("localmind-worker.exe"))}
 impl Worker{
- fn start(binary:&Path,model:&Model,flag:&AtomicBool)->Result<Self,String>{
+ fn start(binary:&Path,model:&Model,flag:&AtomicBool)->Result<Self,String>{Self::start_mode(binary,model,flag,false)}
+ fn start_mode(binary:&Path,model:&Model,flag:&AtomicBool,embedding:bool)->Result<Self,String>{
   let model_lock=lock_model(Path::new(&model.path))?;verify(model)?;
   let threads=std::thread::available_parallelism().map(|n|n.get().saturating_sub(1).clamp(1,4)).unwrap_or(1).to_string();
-  let mut cmd=Command::new(binary);cmd.arg(&model.path).arg(threads).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+  let mut cmd=Command::new(binary);cmd.arg(&model.path).arg(threads);if embedding{cmd.arg("--embed");}cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
   #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
   let mut guard=Guard::spawn(&mut cmd,inference_budget()?)?;
   let input=guard.child.stdin.take().ok_or("Worker input unavailable")?;
@@ -56,6 +57,16 @@ impl Worker{
     Err(RecvTimeoutError::Timeout)=>{if self.guard.child.try_wait().map_err(|_|"Cannot monitor worker")?.is_some(){return Err("Native worker exited".into())}}
    }
   }
+ }
+ fn embedding_request(&mut self,text:&str,flag:&AtomicBool)->Result<Vec<f32>,String>{
+  if text.trim().is_empty()||text.len()>32768{return Err("Invalid embedding input".into())}
+  if flag.load(Ordering::SeqCst){return Err("Cancelled".into())}
+  self.input.write_all(&(text.len() as u32).to_le_bytes()).and_then(|_|self.input.write_all(text.as_bytes())).and_then(|_|self.input.flush()).map_err(|_|"Cannot write embedding request")?;
+  let start=Instant::now();let (kind,data)=self.receive(flag,start)?;
+  if kind!=4||data.is_empty()||data.len()%4!=0||data.len()>16384{return Err(format!("Invalid embedding response: {}",if kind==3{String::from_utf8_lossy(&data).into_owned()}else{"unexpected frame".into()}))}
+  let (done,_)=self.receive(flag,start)?;if done!=2{return Err("Missing embedding completion".into())}
+  let v=data.chunks_exact(4).map(|b|f32::from_le_bytes(b.try_into().unwrap())).collect::<Vec<_>>();
+  localmind_storage::embeddings::normalized(&v).map_err(|e|e.to_string())
  }
  fn request(&mut self,prompt:&str,flag:&AtomicBool,mut stream:impl FnMut(&str))->Result<String,String>{
   if flag.load(Ordering::SeqCst){return Err("Cancelled".into())}
@@ -112,10 +123,55 @@ pub fn evict_idle(app:&AppHandle){
   let (bytes,sha256)=fingerprint(&path).unwrap();
   let model=Model{id:1,name:"Qwen smoke".into(),path:path.to_str().unwrap().into(),bytes,sha256};
   let flag=AtomicBool::new(false);
-  let mut w=Worker::start(&binary,&model,&flag).unwrap();let pid=w.guard.child.id();
+  let load_start=Instant::now();let mut w=Worker::start(&binary,&model,&flag).unwrap();let pid=w.guard.child.id();let load_ms=load_start.elapsed().as_millis();
   let p=|n|format!("<|im_start|>system\nAnswer with the number only.<|im_end|>\n<|im_start|>user\nWhat number is {n}? /no_think<|im_end|>\n<|im_start|>assistant\n");
-  assert!(w.request(&p(42),&flag,|_|{}).unwrap().contains("42"));
-  assert!(w.request(&p(73),&flag,|_|{}).unwrap().contains("73"));
+  let first=Instant::now();assert!(w.request(&p(42),&flag,|_|{}).unwrap().contains("42"));let first_ms=first.elapsed().as_millis();
+  let second=Instant::now();assert!(w.request(&p(73),&flag,|_|{}).unwrap().contains("73"));let second_ms=second.elapsed().as_millis();
+  println!("LOCALMIND_BENCHMARK load_ms={load_ms} first_request_ms={first_ms} second_request_ms={second_ms}");
   assert_eq!(w.guard.child.id(),pid);
  }
+}
+
+#[derive(Serialize)]pub struct Benchmark{model_name:String,load_ms:u64,first_ms:u64,second_ms:u64,first_output_bytes:usize,second_output_bytes:usize,logical_threads:usize,total_memory:u64,available_memory:u64}
+#[tauri::command]pub async fn benchmark_model(app:AppHandle,model_id:i64)->Result<Benchmark,String>{
+ tauri::async_runtime::spawn_blocking(move||{
+  let runtime=app.state::<Runtime>();let lease=runtime.acquire()?;
+  evict(&app)?;
+  let model=crate::with_store(app.state::<crate::AppStore>(),|s|s.model(model_id))?;
+  let (total_memory,available_memory)=crate::process_guard::memory_status()?;
+  let logical_threads=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1);
+  let start=Instant::now();let mut worker=Worker::start(&binary(&app)?,&model,&lease.flag)?;
+  let load_ms=start.elapsed().as_millis() as u64;
+  let prompt=|n|format!("<|im_start|>system\nAnswer with the number only.<|im_end|>\n<|im_start|>user\nWhat number is {n}? /no_think<|im_end|>\n<|im_start|>assistant\n");
+  let start=Instant::now();let a=worker.request(&prompt(42),&lease.flag,|_|{})?;let first_ms=start.elapsed().as_millis() as u64;
+  let start=Instant::now();let b=worker.request(&prompt(73),&lease.flag,|_|{})?;let second_ms=start.elapsed().as_millis() as u64;
+  if !a.contains("42")||!b.contains("73"){return Err("Model did not pass the basic correctness benchmark".into())}
+  Ok(Benchmark{model_name:model.name,load_ms,first_ms,second_ms,first_output_bytes:a.len(),second_output_bytes:b.len(),logical_threads,total_memory,available_memory})
+ }).await.map_err(|e|e.to_string())?
+}
+
+pub fn embed_batch(binary:&Path,model:&Model,texts:&[String],flag:&AtomicBool)->Result<Vec<Vec<f32>>,String>{
+ if texts.is_empty()||texts.len()>4{return Err("Embedding batch requires 1–4 inputs".into())}
+ let mut worker=Worker::start_mode(binary,model,flag,true)?;
+ texts.iter().map(|s|worker.embedding_request(s,flag)).collect()
+}
+#[cfg(test)]
+#[test]
+#[ignore="requires checksum-verified BGE GGUF and native worker"]
+fn real_semantic_retrieval(){
+ let binary=PathBuf::from(std::env::var_os("LOCALMIND_TEST_PERSISTENT").unwrap());
+ let path=PathBuf::from(std::env::var_os("LOCALMIND_TEST_EMBEDDING").unwrap());
+ let (bytes,sha256)=fingerprint(&path).unwrap();
+ let model=Model{id:1,name:"BGE".into(),path:path.to_str().unwrap().into(),bytes,sha256};
+ let flag=AtomicBool::new(false);
+ let dir=tempfile::tempdir().unwrap();
+ let mut db=localmind_storage::Store::open_encrypted(&dir.path().join("test.sqlite"),&[3;32]).unwrap();
+ let a=db.import_document("vehicles","a","An automobile transports passengers along roads.").unwrap();
+ let b=db.import_document("fruit","b","Bananas and apples are sweet fruit.").unwrap();
+ let x=db.embedding_chunks(a,"bge-test").unwrap().remove(0);
+ let y=db.embedding_chunks(b,"bge-test").unwrap().remove(0);
+ let v=embed_batch(&binary,&model,&[x.body,y.body,"car transportation".into()],&flag).unwrap();
+ assert_eq!(v.len(),3);assert_eq!(v[0].len(),384);
+ db.save_embeddings("bge-test",&[(x.id,v[0].clone()),(y.id,v[1].clone())]).unwrap();
+ assert_eq!(db.hybrid_retrieve("bge-test","car transportation",&v[2]).unwrap()[0].document_name,"vehicles");
 }

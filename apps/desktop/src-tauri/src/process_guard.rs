@@ -24,6 +24,10 @@ impl Guard {
    if SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits as *const _ as *const _,std::mem::size_of_val(&limits) as u32)==0{
     CloseHandle(job);return Err("Cannot apply Windows worker limits".into())
    }
+   // Do not propagate application secrets, proxy settings or arbitrary DLL lookup paths.
+   let Some(root)=std::env::var_os("SystemRoot")else{CloseHandle(job);return Err("Windows system root unavailable".into())};
+   let system=std::path::PathBuf::from(&root).join("System32");
+   cmd.env_clear().env("SystemRoot",&root).env("WINDIR",&root).env("PATH",&system).current_dir(&system);
    let mut child=match cmd.spawn(){Ok(c)=>c,Err(_)=>{CloseHandle(job);return Err("Cannot launch worker".into())}};
    if AssignProcessToJobObject(job,child.as_raw_handle() as HANDLE)==0{
     let _=child.kill();let _=child.wait();CloseHandle(job);return Err("Cannot attach worker to Windows job".into())
@@ -39,6 +43,14 @@ impl Drop for Guard{
   let _=self.child.kill();let _=self.child.wait();
  }
 }
+pub fn memory_status()->Result<(u64,u64),String>{
+ #[cfg(windows)] unsafe{
+  let mut info:MEMORYSTATUSEX=std::mem::zeroed();info.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+  if GlobalMemoryStatusEx(&mut info)==0{return Err("Cannot measure device memory".into())}
+  Ok((info.ullTotalPhys,info.ullAvailPhys))
+ }
+ #[cfg(not(windows))] {Err("Windows only".into())}
+}
 pub fn inference_budget()->Result<usize,String>{
  #[cfg(windows)] unsafe{
   let mut info:MEMORYSTATUSEX=std::mem::zeroed();info.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;
@@ -53,5 +65,5 @@ pub fn inference_budget()->Result<usize,String>{
 #[cfg(all(test,windows))]
 mod tests{
  use super::*;
- #[test]fn guarded_process(){let mut cmd=Command::new("cmd.exe");cmd.args(["/C","exit","0"]);let mut guard=Guard::spawn(&mut cmd,128*1024*1024).unwrap();assert!(guard.child.wait().unwrap().success());}
+ #[test]fn guarded_process(){let mut cmd=Command::new(std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe"));cmd.args(["/C","exit","0"]);let mut guard=Guard::spawn(&mut cmd,128*1024*1024).unwrap();assert!(guard.child.wait().unwrap().success());}
 }

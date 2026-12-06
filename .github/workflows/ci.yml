@@ -29,6 +29,9 @@ jobs:
         run: cargo check -p localmind-desktop
       - name: Test runtime validation
         run: cargo test -p localmind-desktop
+      - name: Probe worker integrity restriction
+        shell: pwsh
+        run: ./scripts/test-worker-security.ps1
       - name: Compile native llama.cpp engine
         shell: pwsh
         run: ./scripts/build-engine.ps1

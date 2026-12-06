@@ -3,7 +3,7 @@ use super::{Error,Result,Store};
 use rusqlite::{params,Connection};
 use std::path::Path;
 use zeroize::Zeroizing;
-const TABLES:&[&str]=&["conversations","messages","message_sources","models","documents","chunks","chunk_embeddings","workflows","workflow_steps","workflow_runs","workflow_run_steps","agents","agent_runs","agent_steps","workflow_schedules"];
+const TABLES:&[&str]=&["conversations","messages","message_sources","models","documents","chunks","chunk_embeddings","workflows","workflow_steps","workflow_graphs","workflow_runs","workflow_run_steps","workflow_graph_trace","agents","agent_runs","agent_steps","workflow_schedules"];
 fn raw_key(key:&[u8;32])->Zeroizing<String>{
  use std::fmt::Write;
  let mut s=Zeroizing::new(String::with_capacity(67));

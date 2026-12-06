@@ -15,3 +15,6 @@ apps/desktop/src-tauri/native/llama.cpp-LICENSE.txt
 
 apps/desktop/src-tauri/native/Qwen3-LICENSE.txt
 apps/desktop/src-tauri/native/Qwen3-NOTICE.txt
+
+apps/desktop/src-tauri/native/BGE-LICENSE.txt
+apps/desktop/src-tauri/native/BGE-NOTICE.txt

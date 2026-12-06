@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core';
 export type Conversation={id:number;title:string;updated_at:string};
 export type Message={id:number;role:'user'|'assistant';content:string;created_at:string};
-export type SystemInfo={os:string;architecture:string;available_threads:number|null;version:string};
+export type SystemInfo={os:string;architecture:string;available_threads:number|null;version:string;total_memory:number|null;available_memory:number|null};
 export const api={
   list:()=>invoke<Conversation[]>('list_conversations'),
   create:(title:string)=>invoke<number>('create_conversation',{title}),
@@ -20,6 +20,8 @@ export type Run={id:number;workflow_id:number;status:string;output:string};
 export const runtime={
  status:()=>invoke<{available:boolean}>('engine_status'),
  models:()=>invoke<Model[]>('list_models'),
+ bundledEmbeddingAvailable:()=>invoke<boolean>('bundled_embedding_available'),
+ registerBundledEmbedding:()=>invoke<number>('register_bundled_embedding'),
  bundledAvailable:()=>invoke<boolean>('bundled_model_available'),
  registerBundled:()=>invoke<number>('register_bundled_model'),
  importModel:(path:string)=>invoke<number>('import_model',{path}),
@@ -83,3 +85,15 @@ export const cache={
  status:()=>invoke<CacheStatus>('cache_status'),
  unload:()=>invoke<void>('unload_model'),
 };
+
+export type GraphNode={id:string;kind:'generate'|'contains'|'finish';text:string;next:string|null;otherwise:string|null;x:number;y:number};
+export type WorkflowGraph={entry:string;nodes:GraphNode[]};
+export type GraphTrace={ordinal:number;node_id:string;output:string};
+export const graphs={
+ create:(name:string,graph:WorkflowGraph)=>invoke<number>('create_graph',{name,graph}),
+ get:(id:number)=>invoke<WorkflowGraph|null>('get_graph',{id}),
+ trace:(id:number)=>invoke<GraphTrace[]>('get_trace',{id}),
+};
+
+export type Benchmark={model_name:string;load_ms:number;first_ms:number;second_ms:number;first_output_bytes:number;second_output_bytes:number;logical_threads:number;total_memory:number;available_memory:number};
+export const benchmark=(modelId:number)=>invoke<Benchmark>('benchmark_model',{modelId});
