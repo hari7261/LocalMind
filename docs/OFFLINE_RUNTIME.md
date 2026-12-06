@@ -36,3 +36,6 @@ A dedicated C++ worker links the pinned llama.cpp library, loads the registered 
 
 ## Conditional graph workflows
 Schema 6 introduces immutable saved graph definitions, deterministic case-insensitive contains branching, generation and finish nodes, graph validation (unique IDs, reachable nodes, acyclic paths, bounded size, valid ports), and persisted execution traces. The visual editor supports dragging cards, explicit target selection, branch labels and keyboard-accessible controls. Scheduled runs use the same executor. No arbitrary scripts, parallel joins, or external tools are enabled. Existing linear workflows continue to work. Graph and encrypted migration tests are CI gates.
+
+### Worker security hardening
+The native resident worker and document extraction subprocess lower their own Windows mandatory integrity level before handling model/document data, and disable child process creation and extension points. The host clears inherited environment variables and uses an explicit system DLL search environment for guarded subprocesses. Tests check denial of writes to a normal user-owned probe file. This is defense-in-depth, not an AppContainer: low integrity does not prohibit reads or network access, and the upstream embedding executable has job/environment limits only. WinRT OCR at low integrity must be tested. No full OS sandbox claim.

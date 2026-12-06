@@ -12,6 +12,7 @@
 #include <windows.h>
 #include <fcntl.h>
 #include <io.h>
+#include <sddl.h>
 #endif
 namespace {
 constexpr uint32_t MAX_PROMPT=32768;
@@ -64,9 +65,25 @@ bool generate(llama_model* model,const std::string& prompt,int threads){
  }
  return emit(2,nullptr,0);
 }
+#ifdef _WIN32
+bool lockdown(){
+ HANDLE token=nullptr;
+ if(!OpenProcessToken(GetCurrentProcess(),TOKEN_ADJUST_DEFAULT|TOKEN_QUERY,&token))return false;
+ PSID sid=nullptr;
+ if(!ConvertStringSidToSidW(L"S-1-16-4096",&sid)){CloseHandle(token);return false;}
+ TOKEN_MANDATORY_LABEL label{};label.Label.Sid=sid;label.Label.Attributes=SE_GROUP_INTEGRITY;
+ const BOOL lowered=SetTokenInformation(token,TokenIntegrityLevel,&label,sizeof(label)+GetLengthSid(sid));
+ LocalFree(sid);CloseHandle(token);
+ if(!lowered)return false;
+ PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY ext{};ext.DisableExtensionPoints=1;
+ PROCESS_MITIGATION_CHILD_PROCESS_POLICY child{};child.NoChildProcessCreation=1;
+ return SetProcessMitigationPolicy(ProcessExtensionPointDisablePolicy,&ext,sizeof(ext))&&SetProcessMitigationPolicy(ProcessChildProcessPolicy,&child,sizeof(child));
+}
+#endif
 int run(const std::string& path,int threads){
 #ifdef _WIN32
  _setmode(_fileno(stdin),_O_BINARY);_setmode(_fileno(stdout),_O_BINARY);
+ if(!lockdown()){error("Cannot establish worker security policy");return 7;}
 #endif
  llama_backend_init();
  int result=0;

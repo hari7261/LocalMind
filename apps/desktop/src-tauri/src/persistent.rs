@@ -112,10 +112,11 @@ pub fn evict_idle(app:&AppHandle){
   let (bytes,sha256)=fingerprint(&path).unwrap();
   let model=Model{id:1,name:"Qwen smoke".into(),path:path.to_str().unwrap().into(),bytes,sha256};
   let flag=AtomicBool::new(false);
-  let mut w=Worker::start(&binary,&model,&flag).unwrap();let pid=w.guard.child.id();
+  let load_start=Instant::now();let mut w=Worker::start(&binary,&model,&flag).unwrap();let pid=w.guard.child.id();let load_ms=load_start.elapsed().as_millis();
   let p=|n|format!("<|im_start|>system\nAnswer with the number only.<|im_end|>\n<|im_start|>user\nWhat number is {n}? /no_think<|im_end|>\n<|im_start|>assistant\n");
-  assert!(w.request(&p(42),&flag,|_|{}).unwrap().contains("42"));
-  assert!(w.request(&p(73),&flag,|_|{}).unwrap().contains("73"));
+  let first=Instant::now();assert!(w.request(&p(42),&flag,|_|{}).unwrap().contains("42"));let first_ms=first.elapsed().as_millis();
+  let second=Instant::now();assert!(w.request(&p(73),&flag,|_|{}).unwrap().contains("73"));let second_ms=second.elapsed().as_millis();
+  println!("LOCALMIND_BENCHMARK load_ms={load_ms} first_request_ms={first_ms} second_request_ms={second_ms}");
   assert_eq!(w.guard.child.id(),pid);
  }
 }

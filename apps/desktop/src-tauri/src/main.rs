@@ -10,6 +10,7 @@ mod scheduler;
 mod vault;
 mod persistent;
 mod graph;
+mod worker_security;
 use localmind_storage::{Conversation, Message, Store};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -40,8 +41,17 @@ fn main() {
     let mut args=std::env::args();
     let _=args.next();
     if args.next().as_deref()==Some("--parse-document") {
+        if let Err(e)=worker_security::lockdown(){let _=serde_json::to_writer(std::io::stdout().lock(),&Err::<String,String>(e));return;}
         document_worker::entry(args.next().as_deref().unwrap_or(""));
         return;
+    }
+    if std::env::args().nth(1).as_deref()==Some("--worker-security-probe"){
+        let result=worker_security::lockdown().and_then(|_|{
+            let path=std::env::args().nth(2).ok_or("Missing probe file")?;
+            if std::fs::OpenOptions::new().write(true).open(path).is_ok(){Err("Low-integrity write unexpectedly succeeded".into())}else{Ok("write-denied")}
+        });
+        let _=serde_json::to_writer(std::io::stdout().lock(),&result);
+        std::process::exit(if result.is_ok(){0}else{1});
     }
     tauri::Builder::default()
         .setup(|app| {
