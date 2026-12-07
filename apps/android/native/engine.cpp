@@ -99,7 +99,8 @@ GenerationEnd generate(Run &run, const char *path, const std::string &prompt, in
     }
 
     auto config = llama_context_default_params();
-    config.n_ctx = context_size;
+    // Size the KV cache for this turn while preserving the full long-form budget.
+    config.n_ctx = std::min(context_size, ((count + limit + 255) / 256) * 256);
     config.n_batch = 256;
     config.n_ubatch = 256;
     config.n_threads = threads;

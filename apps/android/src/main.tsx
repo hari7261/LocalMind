@@ -305,7 +305,7 @@ function App() {
         </section>}
         {page === "Settings" && <section>
           <h2>Settings</h2>
-          <article><strong>Model</strong><p>Qwen3 0.6B · Q4_K_M · CPU inference</p></article>
+          <article><strong>Model</strong><p>Qwen3 0.6B · Q3_K_S · CPU inference</p></article>
           <label className="setting">CPU threads <select aria-label="CPU threads" value={threads} disabled={running}
             onChange={e => { const value = Number(e.target.value); setThreads(value); localStorage.setItem("threads", String(value)); }}>
             {[1, 2, 3, 4].map(value => <option key={value}>{value}</option>)}

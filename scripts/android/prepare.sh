@@ -25,8 +25,8 @@ if [[ "$(git -C "$llama" rev-parse HEAD)" != "$revision" ]] ||
   exit 1
 fi
 
-model_name=Qwen3-0.6B-Q4_K_M.gguf
-model_sha=ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a
+model_name=Qwen3-0.6B-Q3_K_S.gguf
+model_sha=1d61e10a443e3e335a979eecde30bab6c2489a1e876632e22e0695178d368b67
 model="${LOCALMIND_ANDROID_MODEL:-$work/$model_name}"
 valid_model() { printf '%s  %s\n' "$model_sha" "$1" | sha256sum --status --check; }
 if [[ ! -f "$model" ]]; then
@@ -39,12 +39,11 @@ valid_model "$model" || { echo "Model SHA-256 mismatch." >&2; exit 1; }
 
 assets="$app/src/main/assets/models"
 mkdir -p "$assets"
-if [[ ! "$model" -ef "$assets/$model_name" ]]; then
-  staging="$assets/.model.partial"
-  rm -f "$staging"
-  ln "$model" "$staging" 2>/dev/null || cp "$model" "$staging"
-  mv -f "$staging" "$assets/$model_name"
-fi
+# Keep a single model in incremental builds as well as clean CI builds.
+rm -f "$assets/Qwen3-0.6B-Q4_K_M.gguf"
+staging="$assets/.model.partial"
+gzip -n -6 -c "$model" > "$staging"
+mv -f "$staging" "$assets/$model_name.ggz"
 cp "$llama/LICENSE" "$assets/llama.cpp-LICENSE.txt"
 cp "$android/model/Qwen3-LICENSE.txt" "$android/model/NOTICE.txt" "$assets/"
 

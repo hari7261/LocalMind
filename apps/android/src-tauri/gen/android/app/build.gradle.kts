@@ -60,7 +60,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_1_8
     }
     androidResources {
-        noCompress += "gguf"
+        noCompress += "ggz"
     }
     buildFeatures {
         buildConfig = true

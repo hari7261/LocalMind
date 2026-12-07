@@ -12,6 +12,7 @@ if "$tools/aapt" dump permissions "$apk" | grep -F 'android.permission.INTERNET'
   exit 1
 fi
 python3 - "$apk" "$abi" <<'PY'
+import gzip
 import hashlib
 import sys
 from zipfile import ZIP_STORED, ZipFile
@@ -24,12 +25,13 @@ with ZipFile(apk) as archive:
     for expected in ("liblocalmind_android.so", "liblocalmind_engine.so"):
         if f"lib/{abi}/{expected}" not in native:
             raise SystemExit(f"Missing native dependency: {expected}")
-    name = "assets/models/Qwen3-0.6B-Q4_K_M.gguf"
+    name = "assets/models/Qwen3-0.6B-Q3_K_S.gguf.ggz"
     info = archive.getinfo(name)
-    if info.compress_type != ZIP_STORED or info.file_size != 396705472:
+    models = [entry for entry in archive.namelist() if entry.endswith((".gguf", ".ggz"))]
+    if models != [name] or info.compress_type != ZIP_STORED or info.file_size >= 323075776:
         raise SystemExit("Incorrect model asset size or compression")
-    with archive.open(info) as model:
-        if hashlib.file_digest(model, "sha256").hexdigest() != "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a":
+    with archive.open(info) as packed, gzip.GzipFile(fileobj=packed) as model:
+        if hashlib.file_digest(model, "sha256").hexdigest() != "1d61e10a443e3e335a979eecde30bab6c2489a1e876632e22e0695178d368b67":
             raise SystemExit("APK model hash mismatch")
     for name in ("Qwen3-LICENSE.txt", "llama.cpp-LICENSE.txt", "NOTICE.txt"):
         archive.getinfo(f"assets/models/{name}")

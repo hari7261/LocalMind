@@ -16,6 +16,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -190,17 +191,20 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     private fun prepareModel(): File? {
         val dir = File(activity.noBackupFilesDir, "models")
         if (!dir.isDirectory && !dir.mkdirs()) error("Unable to create model directory")
+        // This cache is reproducible from the signed APK, including after an upgrade.
+        File(dir, "Qwen3-0.6B-Q4_K_M.gguf").delete()
+        File(dir, "Qwen3-0.6B-Q4_K_M.gguf.partial").delete()
         val target = File(dir, MODEL)
         if (target.length() == MODEL_BYTES) return target
 
         val staging = File(dir, "$MODEL.partial")
         staging.delete()
         if (dir.usableSpace < MODEL_BYTES + 32 * 1024 * 1024) {
-            error("About 430 MB of free storage is needed to prepare the model")
+            error("About 357 MB of free storage is needed to prepare the model")
         }
         val digest = MessageDigest.getInstance("SHA-256")
         try {
-            activity.assets.open("models/$MODEL").use { source ->
+            GZIPInputStream(activity.assets.open("models/$MODEL.ggz"), 64 * 1024).use { source ->
                 FileOutputStream(staging).use { targetStream ->
                     val buffer = ByteArray(256 * 1024)
                     while (!cancelled.get()) {
@@ -225,9 +229,9 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     companion object {
-        private const val MODEL = "Qwen3-0.6B-Q4_K_M.gguf"
-        private const val MODEL_BYTES = 396705472L
-        private const val MODEL_SHA256 = "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a"
+        private const val MODEL = "Qwen3-0.6B-Q3_K_S.gguf"
+        private const val MODEL_BYTES = 323075776L
+        private const val MODEL_SHA256 = "1d61e10a443e3e335a979eecde30bab6c2489a1e876632e22e0695178d368b67"
         init {
             System.loadLibrary("localmind_engine")
         }
