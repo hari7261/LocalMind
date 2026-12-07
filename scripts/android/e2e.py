@@ -31,6 +31,7 @@ def wait(predicate, limit=35, description="UI condition"):
             launcher_messages = (
                 "Pixel Launcher isn't responding",
                 "Launcher3 isn't responding",
+                "Quickstep isn't responding",
                 "Launcher isn't responding",
             )
             if not dismissed_launcher and any(find(last_snapshot, label) is not None
