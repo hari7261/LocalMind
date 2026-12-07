@@ -101,6 +101,15 @@ try {
   await button(page, "Stop").click();
   await page.getByText("Generation stopped.", { exact: true }).waitFor();
   console.log("Generation cancellation passed");
+  await button(page, "Settings").click();
+  await page.getByRole("combobox", { name: "Response token limit" }).selectOption("64");
+  await button(page, "Chat").click();
+  const replies = page.locator(".messages article.assistant");
+  const before = await replies.count();
+  await button(page, "Continue writing").click();
+  assert.ok((await answer(page)).trim().length > "LocalMind".length);
+  assert.equal(await replies.count(), before + 1);
+  console.log("Draft continuation passed");
 
   const oldPid = shell("pidof", appId).trim();
   const closed = page.waitForEvent("close", { timeout: 20_000 });

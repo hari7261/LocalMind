@@ -80,6 +80,7 @@ pub fn start_turn(
     db: &mut Connection,
     id: Option<i64>,
     question: &str,
+    continue_draft: bool,
 ) -> Result<(i64, Vec<Message>)> {
     let tx = db.transaction()?;
     let id = match id {
@@ -100,10 +101,19 @@ pub fn start_turn(
     drop(query);
     let history = recent
         .into_iter()
+        .enumerate()
         .rev()
-        .map(|(role, body)| Message {
-            role,
-            body: body.chars().take(240).collect(),
+        .map(|(index, (role, body))| {
+            let body = if continue_draft && index == 0 && role == "assistant" {
+                let draft = body
+                    .split("\n\nRetrieved excerpts\n")
+                    .next()
+                    .unwrap_or(&body);
+                draft[draft.ceil_char_boundary(draft.len().saturating_sub(3000))..].to_owned()
+            } else {
+                body.chars().take(240).collect()
+            };
+            Message { role, body }
         })
         .collect();
     tx.execute(
@@ -242,13 +252,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn continuing_a_draft_uses_its_ending_without_changing_saved_history() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE conversations(id INTEGER PRIMARY KEY, title TEXT);
+            CREATE TABLE messages(id INTEGER PRIMARY KEY, conversation INTEGER, role TEXT, body TEXT);").unwrap();
+        let (id, _) = start_turn(&mut db, None, "Draft a chapter", false).unwrap();
+        let draft = format!("{}The final line.", "é".repeat(1800));
+        save_answer(&db, id, &draft).unwrap();
+
+        let (_, history) = start_turn(&mut db, Some(id), "Continue the draft", true).unwrap();
+        let ending = &history.last().unwrap().body;
+        assert!(ending.ends_with("The final line."));
+        assert!(ending.len() <= 3000);
+        assert_eq!(messages(&db, id).unwrap()[1].body, draft);
+    }
+
+    #[test]
     fn restart_retrieval_and_deletion() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("localmind.db");
         let (chat, doc) = {
             let store = Store::open(&path).unwrap();
             let mut db = store.0.lock().unwrap();
-            let (chat, _) = start_turn(&mut db, None, "What is the launch code?").unwrap();
+            let (chat, _) = start_turn(&mut db, None, "What is the launch code?", false).unwrap();
             save_answer(&db, chat, "Orchid").unwrap();
             let doc = insert_document(&mut db, "Notes.txt", "The launch code is Orchid.").unwrap();
             insert_document(&mut db, "Other.txt", "Orchid is also a flower.").unwrap();

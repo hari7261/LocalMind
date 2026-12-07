@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ArrowDown, ArrowUp, BookOpen, FileText, History, MessageCircle, PenLine, Plus, Settings2, Sparkles, Square } from "lucide-react";
+import { Reply, StreamingReply } from "./reply";
 import "./styles.css";
 
 type Chat = { id: number; title: string };
@@ -29,7 +31,11 @@ function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [threads, setThreads] = useState(() => Number(localStorage.getItem("threads")) || 2);
-  const [limit, setLimit] = useState(() => Number(localStorage.getItem("limit")) || 160);
+  const [limit, setLimit] = useState(() => Number(localStorage.getItem("limit")) || 768);
+  const [atLimit, setAtLimit] = useState(false);
+  const [nearBottom, setNearBottom] = useState(true);
+  const follow = useRef(true);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   async function refresh() {
@@ -63,20 +69,35 @@ function App() {
       } catch (reason) {
         if (active) report(reason);
       } finally {
-        if (active) timer = setTimeout(poll, 300);
+        if (active) timer = setTimeout(poll, 90);
       }
     }
-    timer = setTimeout(poll, 200);
+    timer = setTimeout(poll, 90);
     return () => { active = false; clearTimeout(timer); };
   }, [running]);
 
   useEffect(() => {
-    if (page === "Chat") bottom.current?.scrollIntoView({ block: "end" });
+    if (page === "Chat" && follow.current) bottom.current?.scrollIntoView({ block: "end" });
   }, [page, messages, pending, partial]);
+
+  useEffect(() => {
+    const input = composer.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 130)}px`;
+  }, [question, page]);
+
+  function jumpToLatest() {
+    follow.current = true;
+    setNearBottom(true);
+    bottom.current?.scrollIntoView({ block: "end" });
+  }
 
   async function openChat(id: number) {
     try {
       const history = await invoke<Message[]>("history", { id });
+      follow.current = true;
+      setAtLimit(false);
       setMessages(history);
       setChat(id);
       setDocument(null);
@@ -87,6 +108,8 @@ function App() {
   }
 
   function newChat(source: DocumentItem | null = null) {
+    follow.current = true;
+    setAtLimit(false);
     setChat(null);
     setDocument(source);
     setMessages([]);
@@ -94,9 +117,14 @@ function App() {
     setPage("Chat");
   }
 
-  async function send(summary = false) {
-    const input = summary ? "Summarize the document excerpts in a few bullet points." : question.trim();
+  async function send(mode: "message" | "summary" | "continue" = "message") {
+    const input = mode === "summary" ? "Summarize the document excerpts in a few bullet points."
+      : mode === "continue" ? "Continue the draft from where you left off. Write the next section without recapping."
+      : question.trim();
     if (!input || running) return;
+    follow.current = true;
+    setNearBottom(true);
+    setAtLimit(false);
     setRunning(true);
     setError("");
     setNotice("");
@@ -105,10 +133,11 @@ function App() {
     setStage("starting");
     setQuestion("");
     try {
-      const result = await invoke<{ id: number; stopped: boolean }>("ask", {
-        id: chat, question: input, document: document?.id ?? null, summarize: summary, threads, limit,
+      const result = await invoke<{ id: number; stopped: boolean; hit_limit: boolean }>("ask", {
+        id: chat, question: input, document: document?.id ?? null, summarize: mode === "summary", continueDraft: mode === "continue", threads, limit,
       });
       setChat(result.id);
+      setAtLimit(result.hit_limit);
       setMessages(await invoke<Message[]>("history", { id: result.id }));
       if (result.stopped) setNotice("Generation stopped.");
       await refresh();
@@ -196,32 +225,46 @@ function App() {
   }
 
   const excerpts = searchResults ?? preview;
+  const lastIsReply = messages.at(-1)?.role === "assistant";
+  const pages = { Chat: MessageCircle, Library: BookOpen, History, Settings: Settings2 };
   return (
     <div className="shell">
       <header>
-        <div><h1>LocalMind</h1><span className="status"><i /> On-device</span></div>
-        {page === "Chat" && <button disabled={running} onClick={() => newChat()}>New chat</button>}
+        <div className="brand"><span className="brand-mark"><Sparkles size={20} /></span><div><h1>LocalMind</h1><span className="status"><i /> On-device</span></div></div>
+        {page === "Chat" && <button disabled={running} onClick={() => newChat()}><Plus size={17} /> New chat</button>}
       </header>
-      <main>
+      <main onScroll={event => {
+        const pane = event.currentTarget;
+        const near = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 96;
+        follow.current = near;
+        setNearBottom(near);
+      }}>
         {error && <div className="error" role="alert">{error}<button onClick={() => setError("")}>Dismiss</button></div>}
         {notice && <p role="status" className="notice">{notice}</p>}
         {page === "Chat" && <>
           {document && <div className="source"><span>Using {document.name}</span>
-            <button disabled={running} onClick={() => void send(true)}>Summary</button>
+            <button disabled={running} onClick={() => void send("summary")}>Summary</button>
             <button disabled={running} onClick={() => setDocument(null)}>Clear</button></div>}
           {messages.length === 0 && !pending && <section className="welcome">
-            <h2>What’s on your mind?</h2>
-            <p>Ask a question or start a chat with a document from your library.</p>
-            <button onClick={() => setPage("Library")}>Open library</button>
+            <span className="welcome-mark"><Sparkles size={27} /></span>
+            <h2>What would you like to work on?</h2>
+            <div className="suggestions">
+              <button onClick={() => { setQuestion("Help me outline a book and draft the first section. My idea is "); composer.current?.focus(); }}><PenLine size={18} /> Start a draft</button>
+              <button onClick={() => setPage("Library")}><FileText size={18} /> Open library</button>
+            </div>
           </section>}
           <div className="messages">
             {messages.map((item, i) => <article className={item.role} key={i}>
-              <strong>{item.role === "user" ? "You" : "LocalMind"}</strong><p>{item.body}</p>
+              <strong>{item.role === "user" ? "You" : "LocalMind"}</strong>{item.role === "assistant" ? <Reply text={item.body} /> : <p>{item.body}</p>}
             </article>)}
             {pending && <article className="user"><strong>You</strong><p>{pending}</p></article>}
             {running && <article className="assistant" aria-busy="true"><strong>LocalMind</strong>
-              <p>{partial || (stage === "preparing" ? "Preparing the bundled model…" : "Generating on this device…")}</p>
+              <StreamingReply text={partial} status={stage === "preparing" ? "Preparing the bundled model…" : "Generating on this device…"} />
             </article>}
+            {!running && lastIsReply && !document && <div className="continuation">
+              {atLimit && <small role="status">This reply reached its length limit.</small>}
+              <button onClick={() => void send("continue")}>Continue writing</button>
+            </div>}
             <div ref={bottom} />
           </div>
         </>}
@@ -269,16 +312,18 @@ function App() {
           </select></label>
           <label className="setting">Response token limit <select aria-label="Response token limit" value={limit} disabled={running}
             onChange={e => { const value = Number(e.target.value); setLimit(value); localStorage.setItem("limit", String(value)); }}>
-            {[64, 160, 256, 384].map(value => <option key={value}>{value}</option>)}
+            {[64, 160, 256, 384, 768, 1024, 1536].map(value => <option key={value}>{value}</option>)}
           </select></label>
         </section>}
       </main>
-      {page === "Chat" && <form className="composer row" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-        <textarea aria-label="Message" placeholder="Message LocalMind" rows={1} value={question} maxLength={600}
+      {page === "Chat" && <div className="composer-area">
+        {!nearBottom && <button className="jump" aria-label="Jump to latest" onClick={jumpToLatest}><ArrowDown size={18} /></button>}
+        <form className="composer row" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+        <textarea ref={composer} aria-label="Message" placeholder="Message LocalMind" rows={1} value={question} maxLength={1200}
           onChange={event => setQuestion(event.target.value)} />
-        {running ? <button type="button" onClick={() => void stop()} disabled={stopping}>{stopping ? "Stopping…" : "Stop"}</button>
-          : <button className="primary" disabled={!question.trim()}>Send</button>}
-      </form>}
+        {running ? <button type="button" className="composer-action" aria-label={stopping ? "Stopping" : "Stop"} onClick={() => void stop()} disabled={stopping}><Square size={16} /></button>
+          : <button className="primary composer-action" aria-label="Send" disabled={!question.trim()}><ArrowUp size={21} /></button>}
+        </form></div>}
       <nav aria-label="Workspace">
         {(["Chat", "Library", "History", "Settings"] as const).map(item =>
           <button key={item} aria-current={item === page ? "page" : undefined} onClick={() => {

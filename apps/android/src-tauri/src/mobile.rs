@@ -26,6 +26,7 @@ struct GenerateRequest {
 struct Generated {
     text: String,
     stopped: bool,
+    hit_limit: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -44,6 +45,7 @@ struct PickedDocument {
 struct Turn {
     id: i64,
     stopped: bool,
+    hit_limit: bool,
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -162,14 +164,16 @@ async fn ask(
     question: String,
     document: Option<i64>,
     summarize: bool,
+    continue_draft: Option<bool>,
     threads: u32,
     limit: u32,
 ) -> Result<Turn> {
+    let continue_draft = continue_draft.unwrap_or(false);
     let question = question.trim();
-    if question.is_empty() || question.chars().count() > 600 || question.len() > 1600 {
-        return Err("Enter a question of up to 600 characters and 1,600 bytes".into());
+    if question.is_empty() || question.chars().count() > 1200 || question.len() > 3200 {
+        return Err("Enter a question of up to 1,200 characters and 3,200 bytes".into());
     }
-    if !(1..=4).contains(&threads) || !(32..=384).contains(&limit) {
+    if !(1..=4).contains(&threads) || !(32..=1536).contains(&limit) {
         return Err("Invalid generation settings".into());
     }
     let generation = app.state::<Generation>();
@@ -194,7 +198,12 @@ async fn ask(
         } else {
             Vec::new()
         };
-        let (id, earlier) = sql(store::start_turn(&mut connection, id, question))?;
+        let (id, earlier) = sql(store::start_turn(
+            &mut connection,
+            id,
+            question,
+            continue_draft,
+        ))?;
         (id, earlier, sources)
     };
     let sources = store::context(&passages);
@@ -228,6 +237,7 @@ async fn ask(
     Ok(Turn {
         id,
         stopped: generated.stopped,
+        hit_limit: generated.hit_limit,
     })
 }
 

@@ -25,7 +25,7 @@ struct Run {
     JNIEnv *env;
     jobject plugin;
     jmethodID publish;
-    Clock::time_point deadline = Clock::now() + std::chrono::minutes(4);
+    Clock::time_point deadline = Clock::now() + std::chrono::minutes(10);
 
     bool stopped() const {
         return Clock::now() >= deadline || cancelled.load(std::memory_order_relaxed);
@@ -58,10 +58,12 @@ std::string string_bytes(JNIEnv *env, jbyteArray input) {
     return result;
 }
 
-bool generate(Run &run, const char *path, const std::string &prompt, int threads, int limit) {
+enum class GenerationEnd { finished, stopped, limit };
+
+GenerationEnd generate(Run &run, const char *path, const std::string &prompt, int threads, int limit) {
     std::lock_guard<std::mutex> lock(model_mutex);
     if (run.stopped()) {
-        return true;
+        return GenerationEnd::stopped;
     }
     std::call_once(backend, [] {
         llama_log_set([](ggml_log_level level, const char *message, void *) {
@@ -82,14 +84,14 @@ bool generate(Run &run, const char *path, const std::string &prompt, int threads
         model.reset(llama_model_load_from_file(path, config));
         if (!model) {
             if (run.stopped()) {
-                return true;
+                return GenerationEnd::stopped;
             }
             throw std::runtime_error("Unable to load the bundled Qwen model");
         }
     }
 
     const auto *vocab = llama_model_get_vocab(model.get());
-    constexpr int context_size = 4096;
+    constexpr int context_size = 6144;
     std::vector<llama_token> tokens(context_size - limit);
     const int count = llama_tokenize(vocab, prompt.data(), prompt.size(), tokens.data(), tokens.size(), true, true);
     if (count <= 0) {
@@ -140,7 +142,7 @@ bool generate(Run &run, const char *path, const std::string &prompt, int threads
     for (int i = 0; i < limit && !run.stopped(); ++i) {
         const llama_token token = llama_sampler_sample(sampler.get(), ctx.get(), -1);
         if (llama_vocab_is_eog(vocab, token)) {
-            break;
+            return GenerationEnd::finished;
         }
         std::array<char, 1024> piece{};
         const int size = llama_token_to_piece(vocab, token, piece.data(), piece.size(), 0, false);
@@ -154,36 +156,36 @@ bool generate(Run &run, const char *path, const std::string &prompt, int threads
             decode(&token, 1, count + i, true);
         }
     }
-    return run.stopped();
+    return run.stopped() ? GenerationEnd::stopped : GenerationEnd::limit;
 }
 } // namespace
 
-extern "C" JNIEXPORT jboolean JNICALL
+extern "C" JNIEXPORT jint JNICALL
 Java_com_localmind_android_EnginePlugin_runModel(
     JNIEnv *env, jobject plugin, jstring path, jbyteArray prompt, jint threads, jint limit) {
     const jclass type = env->GetObjectClass(plugin);
     const jmethodID publish = env->GetMethodID(type, "publish", "([B)V");
     if (publish == nullptr) {
-        return JNI_FALSE;
+        return static_cast<jint>(GenerationEnd::stopped);
     }
     const char *path_bytes = env->GetStringUTFChars(path, nullptr);
     if (path_bytes == nullptr) {
-        return JNI_FALSE;
+        return static_cast<jint>(GenerationEnd::stopped);
     }
-    bool stopped = false;
+    auto end = GenerationEnd::stopped;
     try {
-        if (threads < 1 || threads > 4 || limit < 32 || limit > 384) {
+        if (threads < 1 || threads > 4 || limit < 32 || limit > 1536) {
             throw std::runtime_error("Invalid native generation settings");
         }
         Run run{env, plugin, publish};
-        stopped = generate(run, path_bytes, string_bytes(env, prompt), threads, limit);
+        end = generate(run, path_bytes, string_bytes(env, prompt), threads, limit);
     } catch (const std::exception &e) {
         if (!env->ExceptionCheck()) {
             env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), e.what());
         }
     }
     env->ReleaseStringUTFChars(path, path_bytes);
-    return stopped ? JNI_TRUE : JNI_FALSE;
+    return static_cast<jint>(end);
 }
 
 extern "C" JNIEXPORT void JNICALL

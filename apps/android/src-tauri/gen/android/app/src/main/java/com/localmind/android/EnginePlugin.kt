@@ -41,7 +41,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     private val output = ByteArrayOutputStream()
     @Volatile private var stage = "idle"
 
-    private external fun runModel(path: String, prompt: ByteArray, threads: Int, limit: Int): Boolean
+    private external fun runModel(path: String, prompt: ByteArray, threads: Int, limit: Int): Int
 
     private external fun setNativeCancelled(value: Boolean)
 
@@ -74,12 +74,15 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
                 val model = prepareModel()
                 if (model == null || cancelled.get()) {
                     result.put("stopped", true)
+                    result.put("hit_limit", false)
                 } else {
                     stage = "generating"
-                    result.put("stopped", runModel(
+                    val end = runModel(
                         model.absolutePath, args.prompt.toByteArray(Charsets.UTF_8),
                         args.threads, args.limit
-                    ))
+                    )
+                    result.put("stopped", end == 1)
+                    result.put("hit_limit", end == 2)
                 }
                 result.put("text", text())
             } catch (e: Exception) {
