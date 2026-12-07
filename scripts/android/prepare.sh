@@ -63,5 +63,7 @@ for abi in "$@"; do
   "$cmake" --build "$build" --target localmind_engine --parallel "${LOCALMIND_BUILD_JOBS:-2}"
   destination="$app/src/main/jniLibs/$abi"
   mkdir -p "$destination"
-  cp "$build/liblocalmind_engine.so" "$destination/"
+  # Strip the packaged copy only. Keep symbols in the build tree for diagnostics.
+  strip_tools=("$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-strip)
+  "${strip_tools[0]}" --strip-unneeded -o "$destination/liblocalmind_engine.so" "$build/liblocalmind_engine.so"
 done

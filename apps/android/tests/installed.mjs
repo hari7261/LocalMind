@@ -62,11 +62,14 @@ try {
   await page.getByRole("combobox", { name: "Response token limit" }).selectOption("64");
   await button(page, "Chat").click();
 
+  const coldStart = performance.now();
   await ask(page, "What is 2 + 2? Reply with only the answer.");
   assert.match(await answer(page), /(?:^|=)\s*\*{0,2}4\*{0,2}(?:[.\s]|$)/m);
-  console.log("Bundled model answered offline");
+  console.log("Cold offline arithmetic turn including model extraction (ms)", Math.round(performance.now() - coldStart));
+  const warmStart = performance.now();
   await ask(page, "Reply with only the word violet.");
   assert.match(await answer(page), /\bviolet\b/i);
+  console.log("Warm offline violet turn (ms)", Math.round(performance.now() - warmStart));
   await ask(page, "Reply with only the word orange.");
   assert.match(await answer(page), /\borange\b/i);
 
