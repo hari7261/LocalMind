@@ -65,6 +65,10 @@ try {
   await ask(page, "What is 2 + 2? Reply with only the answer.");
   assert.match(await answer(page), /(?:^|=)\s*\*{0,2}4\*{0,2}(?:[.\s]|$)/m);
   console.log("Bundled model answered offline");
+  await ask(page, "Reply with only the word violet.");
+  assert.match(await answer(page), /\bviolet\b/i);
+  await ask(page, "Reply with only the word orange.");
+  assert.match(await answer(page), /\borange\b/i);
 
   await button(page, "Library").click();
   await button(page, "Import document").click();

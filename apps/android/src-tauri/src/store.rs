@@ -13,8 +13,8 @@ pub struct Conversation {
 
 #[derive(Serialize)]
 pub struct Message {
-    role: String,
-    body: String,
+    pub(crate) role: String,
+    pub(crate) body: String,
 }
 
 #[derive(Serialize)]
@@ -76,7 +76,11 @@ pub fn messages(db: &Connection, id: i64) -> Result<Vec<Message>> {
     rows.collect()
 }
 
-pub fn start_turn(db: &mut Connection, id: Option<i64>, question: &str) -> Result<(i64, String)> {
+pub fn start_turn(
+    db: &mut Connection,
+    id: Option<i64>,
+    question: &str,
+) -> Result<(i64, Vec<Message>)> {
     let tx = db.transaction()?;
     let id = match id {
         Some(id) => id,
@@ -94,11 +98,14 @@ pub fn start_turn(db: &mut Connection, id: Option<i64>, question: &str) -> Resul
         })?
         .collect::<Result<Vec<_>>>()?;
     drop(query);
-    let mut history = String::new();
-    for (role, body) in recent.into_iter().rev() {
-        let snippet: String = body.chars().take(240).collect();
-        history.push_str(&format!("{role}: {snippet}\n"));
-    }
+    let history = recent
+        .into_iter()
+        .rev()
+        .map(|(role, body)| Message {
+            role,
+            body: body.chars().take(240).collect(),
+        })
+        .collect();
     tx.execute(
         "INSERT INTO messages(conversation,role,body) VALUES(?,'user',?)",
         params![id, question],

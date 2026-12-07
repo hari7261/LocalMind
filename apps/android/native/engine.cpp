@@ -58,7 +58,7 @@ std::string string_bytes(JNIEnv *env, jbyteArray input) {
     return result;
 }
 
-bool generate(Run &run, const char *path, std::string question, int threads, int limit) {
+bool generate(Run &run, const char *path, const std::string &prompt, int threads, int limit) {
     std::lock_guard<std::mutex> lock(model_mutex);
     if (run.stopped()) {
         return true;
@@ -88,13 +88,6 @@ bool generate(Run &run, const char *path, std::string question, int threads, int
         }
     }
 
-    for (size_t i = question.find("<|"); i != std::string::npos; i = question.find("<|", i + 1)) {
-        question.replace(i, 2, "< |");
-    }
-    const std::string prompt =
-        "<|im_start|>system\nYou are LocalMind. Answer accurately and directly."
-        "<|im_end|>\n<|im_start|>user\n" + question +
-        "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
     const auto *vocab = llama_model_get_vocab(model.get());
     constexpr int context_size = 4096;
     std::vector<llama_token> tokens(context_size - limit);
