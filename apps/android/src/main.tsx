@@ -32,7 +32,6 @@ function App() {
   const [notice, setNotice] = useState("");
   const [threads, setThreads] = useState(() => Number(localStorage.getItem("threads")) || 2);
   const [limit, setLimit] = useState(() => Number(localStorage.getItem("limit")) || 768);
-  const [atLimit, setAtLimit] = useState(false);
   const [nearBottom, setNearBottom] = useState(true);
   const follow = useRef(true);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -97,7 +96,6 @@ function App() {
     try {
       const history = await invoke<Message[]>("history", { id });
       follow.current = true;
-      setAtLimit(false);
       setMessages(history);
       setChat(id);
       setDocument(null);
@@ -109,7 +107,6 @@ function App() {
 
   function newChat(source: DocumentItem | null = null) {
     follow.current = true;
-    setAtLimit(false);
     setChat(null);
     setDocument(source);
     setMessages([]);
@@ -117,14 +114,12 @@ function App() {
     setPage("Chat");
   }
 
-  async function send(mode: "message" | "summary" | "continue" = "message") {
-    const input = mode === "summary" ? "Summarize the document excerpts in a few bullet points."
-      : mode === "continue" ? "Continue the draft from where you left off. Write the next section without recapping."
+  async function send(mode: "message" | "summary" = "message") {
+    const input = mode === "summary" ? "Summarize the entire document in a few bullet points."
       : question.trim();
     if (!input || running) return;
     follow.current = true;
     setNearBottom(true);
-    setAtLimit(false);
     setRunning(true);
     setError("");
     setNotice("");
@@ -134,11 +129,11 @@ function App() {
     setQuestion("");
     try {
       const result = await invoke<{ id: number; stopped: boolean; hit_limit: boolean }>("ask", {
-        id: chat, question: input, document: document?.id ?? null, summarize: mode === "summary", continueDraft: mode === "continue", threads, limit,
+        id: chat, question: input, document: document?.id ?? null, summarize: mode === "summary", threads, limit,
       });
       setChat(result.id);
-      setAtLimit(result.hit_limit);
       setMessages(await invoke<Message[]>("history", { id: result.id }));
+      if (result.hit_limit) setNotice("Draft saved incomplete. The model reached its safe generation boundary.");
       if (result.stopped) setNotice("Generation stopped.");
       await refresh();
     } catch (reason) {
@@ -225,7 +220,6 @@ function App() {
   }
 
   const excerpts = searchResults ?? preview;
-  const lastIsReply = messages.at(-1)?.role === "assistant";
   const pages = { Chat: MessageCircle, Library: BookOpen, History, Settings: Settings2 };
   return (
     <div className="shell">
@@ -259,12 +253,8 @@ function App() {
             </article>)}
             {pending && <article className="user"><strong>You</strong><p>{pending}</p></article>}
             {running && <article className="assistant" aria-busy="true"><strong>LocalMind</strong>
-              <StreamingReply text={partial} status={stage === "preparing" ? "Preparing the bundled model…" : "Generating on this device…"} />
+              <StreamingReply text={partial} status={stage === "preparing" ? "Preparing the bundled model…" : stage.startsWith("Reading") ? stage : "Generating on this device…"} />
             </article>}
-            {!running && lastIsReply && !document && <div className="continuation">
-              {atLimit && <small role="status">This reply reached its length limit.</small>}
-              <button onClick={() => void send("continue")}>Continue writing</button>
-            </div>}
             <div ref={bottom} />
           </div>
         </>}

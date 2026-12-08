@@ -233,11 +233,15 @@ pub fn citations(passages: &[Passage]) -> String {
 }
 
 pub fn preview(db: &Connection, id: i64) -> Result<Vec<Passage>> {
+    ordered_sections(db, id, 12)
+}
+
+pub fn ordered_sections(db: &Connection, id: i64, maximum: i64) -> Result<Vec<Passage>> {
     let mut query = db.prepare(
         "SELECT d.name,p.section,p.text FROM passages p
-        JOIN documents d ON d.id=p.document WHERE d.id=? ORDER BY p.rowid LIMIT 12",
+        JOIN documents d ON d.id=p.document WHERE d.id=? ORDER BY p.rowid LIMIT ?2",
     )?;
-    let rows = query.query_map([id], |r| {
+    let rows = query.query_map(params![id, maximum], |r| {
         Ok(Passage {
             name: r.get(0)?,
             section: r.get(1)?,

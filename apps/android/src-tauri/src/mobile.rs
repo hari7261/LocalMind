@@ -18,6 +18,8 @@ struct Generation(AtomicBool);
 #[derive(Serialize)]
 struct GenerateRequest {
     prompt: String,
+    sections: Vec<String>,
+    question: String,
     threads: u32,
     limit: u32,
 }
@@ -186,11 +188,11 @@ async fn ask(
     let (id, earlier, passages) = {
         let mut connection = db(&store)?;
         let sources = if let Some(document) = document {
-            let passages = sql(store::passages(
-                &connection,
-                Some(document),
-                if summarize { "" } else { question },
-            ))?;
+            let passages = if summarize || crate::prompt::whole_document_request(question) {
+                sql(store::ordered_sections(&connection, document, -1))?
+            } else {
+                sql(store::passages(&connection, Some(document), question))?
+            };
             if passages.is_empty() {
                 return Err("No matching passages. Try another question or choose Summary.".into());
             }
@@ -206,7 +208,18 @@ async fn ask(
         ))?;
         (id, earlier, sources)
     };
-    let sources = store::context(&passages);
+    let whole =
+        document.is_some() && (summarize || crate::prompt::whole_document_request(question));
+    let sections = if whole && passages.len() > 3 {
+        passages.chunks(2).map(store::context).collect()
+    } else {
+        Vec::new()
+    };
+    let sources = if sections.is_empty() {
+        store::context(&passages)
+    } else {
+        String::new()
+    };
     let prompt = crate::prompt::chat_prompt(&earlier, question, &sources);
     let generated: Generated = app
         .state::<Native>()
@@ -215,6 +228,8 @@ async fn ask(
             "generate",
             GenerateRequest {
                 prompt,
+                sections,
+                question: question.to_string(),
                 threads,
                 limit,
             },
@@ -224,7 +239,7 @@ async fn ask(
 
     if !generated.text.trim().is_empty() {
         let mut body = generated.text;
-        if !sources.is_empty() {
+        if !passages.is_empty() {
             let names = store::citations(&passages);
             body.push_str(&format!("\n\nRetrieved excerpts\n{names}"));
         }

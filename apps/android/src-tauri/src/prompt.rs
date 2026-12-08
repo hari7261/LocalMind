@@ -1,5 +1,44 @@
 use crate::store::Message;
 
+pub(crate) fn whole_document_request(question: &str) -> bool {
+    let text = question
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .to_lowercase();
+    let subject = text.replace("please ", "").replace("can you ", "");
+    let verbs = [
+        "summarize",
+        "summarise",
+        "give me a summary of",
+        "provide a summary of",
+    ];
+    let subjects = [
+        "",
+        "it",
+        "this",
+        "the document",
+        "this document",
+        "the book",
+        "this book",
+        "the whole book",
+        "the entire book",
+        "the entire document",
+        "the pdf",
+        "this pdf",
+    ];
+    verbs.iter().any(|verb| {
+        subject
+            .strip_prefix(verb)
+            .is_some_and(|tail| subjects.contains(&tail.trim()))
+    }) || [
+        "summary",
+        "summary of this book",
+        "give me a summary",
+        "tell me the summary",
+    ]
+    .contains(&subject.as_str())
+}
+
 fn turn(prompt: &mut String, role: &str, body: &str) {
     prompt.push_str("<|im_start|>");
     prompt.push_str(role);

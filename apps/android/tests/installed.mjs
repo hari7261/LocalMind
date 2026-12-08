@@ -109,10 +109,12 @@ try {
   await button(page, "Chat").click();
   const replies = page.locator(".messages article.assistant");
   const before = await replies.count();
-  await button(page, "Continue writing").click();
-  assert.ok((await answer(page)).trim().length > "LocalMind".length);
+  await ask(page, "Write a 90 word letter thanking a colleague for their help.");
+  const letter = await answer(page);
+  assert.ok(letter.trim().split(/\s+/).length >= 90, "Letter ended early");
   assert.equal(await replies.count(), before + 1);
-  console.log("Draft continuation passed");
+  assert.equal(await button(page, "Continue writing").count(), 0);
+  console.log("Automatic multi-slice writing passed");
 
   const oldPid = shell("pidof", appId).trim();
   const closed = page.waitForEvent("close", { timeout: 20_000 });
