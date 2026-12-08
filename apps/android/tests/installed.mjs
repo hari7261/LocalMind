@@ -59,7 +59,7 @@ try {
   let page = await launch();
   await button(page, "Settings").click();
   await page.getByRole("combobox", { name: "CPU threads" }).selectOption("2");
-  await page.getByRole("combobox", { name: "Response token limit" }).selectOption("64");
+  await page.getByRole("combobox", { name: "Generation chunk size" }).selectOption("64");
   await button(page, "Chat").click();
 
   const coldStart = performance.now();
@@ -93,7 +93,7 @@ try {
   console.log("System picker, indexing, preview, retrieval and summary passed");
 
   await button(page, "Settings").click();
-  await page.getByRole("combobox", { name: "Response token limit" }).selectOption("384");
+  await page.getByRole("combobox", { name: "Generation chunk size" }).selectOption("384");
   await button(page, "Chat").click();
   await button(page, "New chat").click();
   await ask(page, "Write a long story about a garden.");
@@ -105,7 +105,7 @@ try {
   await page.getByText("Generation stopped.", { exact: true }).waitFor();
   console.log("Generation cancellation passed");
   await button(page, "Settings").click();
-  await page.getByRole("combobox", { name: "Response token limit" }).selectOption("64");
+  await page.getByRole("combobox", { name: "Generation chunk size" }).selectOption("64");
   await button(page, "Chat").click();
   const replies = page.locator(".messages article.assistant");
   const before = await replies.count();

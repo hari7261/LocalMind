@@ -12,12 +12,12 @@ const MAX_OUTPUT:usize=128*1024;
 #[derive(Serialize)]pub struct CacheStatus{loaded:bool,model_name:Option<String>,busy:bool}
 pub struct Worker{
  guard:Guard, input:ChildStdin, rx:Receiver<Result<(u8,Vec<u8>),String>>,
- model:Model, last_used:Instant, _model_lock:File,
+ limited:bool, model:Model, last_used:Instant, _model_lock:File,
 }
 fn read_frame(reader:&mut impl Read)->Result<(u8,Vec<u8>),String>{
  let mut hdr=[0u8;5];reader.read_exact(&mut hdr).map_err(|_|"Native worker disconnected")?;
  let n=u32::from_le_bytes(hdr[1..].try_into().unwrap()) as usize;
- if n>65536||hdr[0]>4||matches!(hdr[0],0|2)&&n!=0{return Err("Invalid native frame".into())}
+ if n>65536||hdr[0]>5||matches!(hdr[0],0|2|5)&&n!=0{return Err("Invalid native frame".into())}
  let mut data=vec![0;n];reader.read_exact(&mut data).map_err(|_|"Truncated native frame")?;Ok((hdr[0],data))
 }
 fn lock_model(path:&Path)->Result<File,String>{
@@ -42,7 +42,7 @@ impl Worker{
   let mut output=guard.child.stdout.take().ok_or("Worker output unavailable")?;
   let (tx,rx)=mpsc::sync_channel(32);
   thread::spawn(move||loop{let frame=read_frame(&mut output);let terminal=frame.is_err();if tx.send(frame).is_err()||terminal{break}});
-  let mut worker=Self{guard,input,rx,model:model.clone(),last_used:Instant::now(),_model_lock:model_lock};
+  let mut worker=Self{guard,input,rx,limited:false,model:model.clone(),last_used:Instant::now(),_model_lock:model_lock};
   let (kind,data)=worker.receive(flag,Instant::now())?;
   if kind!=0{return Err(format!("Native worker failed to load: {}",String::from_utf8_lossy(&data)))}
   Ok(worker)
@@ -78,7 +78,7 @@ impl Worker{
    let (kind,data)=self.receive(flag,start)?;
    match kind{
     1=>{if bytes.len()+data.len()>MAX_OUTPUT{return Err("Native output exceeds limit".into())}bytes.extend(data);if last.elapsed()>=Duration::from_millis(60){stream(&String::from_utf8_lossy(&bytes));last=Instant::now();}}
-    2=>break,
+    2|5=>{self.limited=kind==5;break},
     3=>return Err(format!("Native inference failed: {}",String::from_utf8_lossy(&data))),
     _=>return Err("Unexpected native worker frame".into())
    }
@@ -95,7 +95,33 @@ pub fn generate(app:&AppHandle,model:&Model,prompt:&str,flag:&AtomicBool,convers
  if let Err(e)=verify(model){*cache=None;return Err(e)}
  if cache.is_none(){*cache=Some(Worker::start(&binary(app)?,model,flag)?);}
  let worker=cache.as_mut().ok_or("Model worker unavailable")?;
- let result=worker.request(prompt,flag,|text|{if let Some(id)=conversation{let _=app.emit("chat-stream",Chunk{conversation_id:id,text:text.to_string()});}});
+ let result=(|| {
+  let Some(id)=conversation else {return worker.request(prompt,flag,|_|{})};
+  let mut accumulated=String::new();
+  let mut next=prompt.to_owned();
+  let target=crate::intent::requested_words(prompt.rsplit_once("Request:\n").map_or(prompt, |(_,q)|q));
+  for _ in 0..128 {
+   let part=match worker.request(&next,flag,|text|{
+    let _=app.emit("chat-stream",Chunk{conversation_id:id,text:format!("{accumulated}{text}")});
+   }) {
+    Ok(part)=>part,
+    Err(e) if !accumulated.is_empty()=>{accumulated.push_str(&format!("\n\n[Draft interrupted: {e}]"));return Ok(accumulated)},
+    Err(e)=>return Err(e),
+   };
+   if part.len()>80 && accumulated.contains(part.trim()) {break}
+   accumulated.push_str(&part);
+   if !worker.limited && accumulated.split_whitespace().count()>=target {return Ok(accumulated)}
+   if accumulated.len()>450_000 {break}
+   let tail=&accumulated[accumulated.ceil_char_boundary(accumulated.len().saturating_sub(2400))..];
+   next=format!("{}{}",prompt,crate::runtime::sanitize(tail));
+   if !worker.limited {
+    next.push_str("<|im_end|>\n<|im_start|>user\nContinue with the next section to reach the requested length. Avoid repeating the draft.<|im_end|>\n<|im_start|>assistant\n");
+    accumulated.push_str("\n\n");
+   }
+  }
+  accumulated.push_str("\n\n[Draft incomplete: generation stopped making progress or reached its resource budget.]");
+  Ok(accumulated)
+ })();
  if result.is_err(){*cache=None;}result
 }
 pub fn evict(app:&AppHandle)->Result<(),String>{

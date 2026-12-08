@@ -1,0 +1,76 @@
+pub(crate) fn whole_document_request(question: &str) -> bool {
+    let text = question
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .to_lowercase();
+    let subject = text.replace("please ", "").replace("can you ", "");
+    let verbs = [
+        "summarize",
+        "summarise",
+        "give me a summary of",
+        "provide a summary of",
+    ];
+    let subjects = [
+        "",
+        "it",
+        "this",
+        "the document",
+        "this document",
+        "the book",
+        "this book",
+        "the whole book",
+        "the entire book",
+        "the entire document",
+        "the pdf",
+        "this pdf",
+    ];
+    verbs.iter().any(|verb| {
+        subject
+            .strip_prefix(verb)
+            .is_some_and(|tail| subjects.contains(&tail.trim()))
+    }) || [
+        "summary",
+        "summary of this book",
+        "give me a summary",
+        "tell me the summary",
+    ]
+    .contains(&subject.as_str())
+}
+
+pub(crate) fn requested_words(request: &str) -> usize {
+    let words = request.to_ascii_lowercase();
+    let tokens = words
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    for pair in tokens.windows(2) {
+        let amount = pair[0].parse::<usize>().ok().or_else(|| {
+            [
+                "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+                "ten",
+            ]
+            .iter()
+            .position(|s| *s == pair[0])
+        });
+        if let Some(n) = amount {
+            match pair[1] {
+                "page" | "pages" => return n.saturating_mul(250),
+                "word" | "words" => return n,
+                _ => {}
+            }
+        }
+    }
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn routes_whole_book_and_scoped_requests_separately() {
+        assert!(whole_document_request("Can you summarize the book?"));
+        assert!(!whole_document_request("Summarize chapter three"));
+        assert_eq!(requested_words("write four pages of notes"), 1000);
+        assert_eq!(requested_words("a 90-word letter"), 90);
+    }
+}

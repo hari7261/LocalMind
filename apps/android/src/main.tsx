@@ -261,7 +261,7 @@ function App() {
         </>}
         {page === "Library" && <section>
           <h2>Document library</h2>
-          <p>Import TXT, Markdown, CSV, text-based PDF, DOCX, or XLSX files up to 5 MB.</p>
+          <p>Import TXT, Markdown, CSV, text-based PDF, DOCX, or XLSX files up to 32 MB.</p>
           <button disabled={importing} onClick={() => void importFile()}>
             {importing ? "Importing…" : "Import document"}
           </button>
@@ -301,7 +301,7 @@ function App() {
             onChange={e => { const value = Number(e.target.value); setThreads(value); localStorage.setItem("threads", String(value)); }}>
             {[1, 2, 3, 4].map(value => <option key={value}>{value}</option>)}
           </select></label>
-          <label className="setting">Response token limit <select aria-label="Response token limit" value={limit} disabled={running}
+          <label className="setting">Generation chunk size <select aria-label="Generation chunk size" value={limit} disabled={running}
             onChange={e => { const value = Number(e.target.value); setLimit(value); localStorage.setItem("limit", String(value)); }}>
             {[64, 160, 256, 384, 768, 1024, 1536].map(value => <option key={value}>{value}</option>)}
           </select></label>

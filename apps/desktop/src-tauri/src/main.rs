@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[path = "../../../../shared/intent.rs"]
+mod intent;
 mod runtime;
 mod packs;
 mod document_worker;

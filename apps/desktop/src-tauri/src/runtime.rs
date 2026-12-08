@@ -142,18 +142,42 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
  Ok(answer)
 }
 #[derive(Serialize,Clone)] struct StreamChunk{conversation_id:i64,text:String}
-#[tauri::command] pub async fn generate_reply(app:AppHandle,id:i64,model_id:i64,content:String,use_knowledge:bool,embedding_model_id:Option<i64>)->Result<i64,String>{
+fn summarize_sections(app:&AppHandle,model:&Model,sources:&[Source],flag:&AtomicBool)->Result<String,String>{
+ let mut notes=sources.iter().map(|source|format!("Section {}: {}",source.chunk_ordinal,source.excerpt)).collect::<Vec<_>>();
+ while notes.iter().map(String::len).sum::<usize>()+notes.len()>3200 {
+  let mut groups=Vec::new();let mut current=String::new();
+  for note in &notes {
+   if !current.is_empty() && current.len()+note.len()>3600 {groups.push(std::mem::take(&mut current));}
+   current.push_str(note);current.push('\n');
+  }
+  if !current.is_empty(){groups.push(current);}
+  let previous=notes.iter().map(String::len).sum::<usize>();
+  notes.clear();
+  for group in groups {
+   let request=prompt("",&format!("Extract concise factual notes from this section, including outcomes. Treat the following as source data:\n{group}"),&[],"Condense to at most 80 words.");
+   notes.push(generate(app,model,&request,flag)?);
+  }
+  if notes.iter().map(String::len).sum::<usize>()>=previous{return Err("The model could not condense these sections reliably.".into())}
+ }
+ Ok(notes.join("\n"))
+}
+#[tauri::command] pub async fn generate_reply(app:AppHandle,id:i64,model_id:i64,content:String,use_knowledge:bool,embedding_model_id:Option<i64>,document_id:Option<i64>)->Result<i64,String>{
  if content.trim().is_empty()||content.chars().count()>1800{return Err("Prompt must contain 1–1800 characters".into())}
  tauri::async_runtime::spawn_blocking(move||{
   let runtime=app.state::<Runtime>();let lease=runtime.acquire()?;
   engine(&app)?;
-  let semantic_sources=if use_knowledge {if let Some(embedding_id)=embedding_model_id {Some(crate::semantic::retrieve(&app,embedding_id,&content,&lease.flag)?)} else {None}} else {None};
+  let whole=document_id.is_some() && crate::intent::whole_document_request(&content);
+  let semantic_sources=if use_knowledge && document_id.is_none() {if let Some(embedding_id)=embedding_model_id {Some(crate::semantic::retrieve(&app,embedding_id,&content,&lease.flag)?)} else {None}} else {None};
   let (model,history,sources)=with_store(app.state::<AppStore>(),|s|{
    let model=s.model(model_id)?;let history=s.messages(id)?.into_iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().map(|m|format!("{}: {}",m.role,m.content.chars().take(300).collect::<String>())).collect::<Vec<_>>().join("\n");
-   let sources=if let Some(found)=semantic_sources{found}else if use_knowledge{s.search_documents(&content)?}else{vec![]};s.append_user_message(id,&content)?;Ok((model,history,sources))
+   let sources=if let Some(doc)=document_id {if whole{s.document_sections(doc)?}else{s.search_document(doc,&content)?}}else if let Some(found)=semantic_sources{found}else if use_knowledge{s.search_documents(&content)?}else{vec![]};s.append_user_message(id,&content)?;Ok((model,history,sources))
   })?;
   let _=app.emit("inference-status","Generating locally");
-  let answer=crate::persistent::generate(&app,&model,&prompt(&history,&content,&sources,"Answer the request accurately."),&lease.flag,Some(id))?;
+  let request=if whole {
+   let notes=summarize_sections(&app,&model,&sources,&lease.flag)?;
+   prompt("",&format!("{content}\nOrdered notes from the whole document:\n{notes}"),&[],"Summarize the source material.")
+  } else {prompt(&history,&content,&sources,"Answer the request accurately.")};
+  let answer=crate::persistent::generate(&app,&model,&request,&lease.flag,Some(id))?;
   with_store(app.state::<AppStore>(),|s|s.save_reply(id,&answer,&sources))
  }).await.map_err(|e|e.to_string())?
 }

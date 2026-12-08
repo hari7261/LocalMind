@@ -2,7 +2,7 @@ use crate::{
     documents::{extract, MAX_INPUT},
     store::{self, Conversation, Document, Message, Passage, Store},
 };
-use base64::{engine::general_purpose::STANDARD, Engine};
+use std::io::Read;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -20,6 +20,7 @@ struct GenerateRequest {
     prompt: String,
     sections: Vec<String>,
     question: String,
+    words: usize,
     threads: u32,
     limit: u32,
 }
@@ -40,7 +41,7 @@ struct Progress {
 #[derive(Deserialize)]
 struct PickedDocument {
     name: Option<String>,
-    data: Option<String>,
+    staged: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -122,23 +123,26 @@ async fn import_document(app: AppHandle) -> Result<Option<i64>> {
         .map_err(|err| err.to_string())?;
     let PickedDocument {
         name: Some(name),
-        data: Some(data),
+        staged: Some(staged),
     } = picked
     else {
         return Ok(None);
     };
-    if name.len() > 200
-        || name
-            .chars()
-            .any(|c| c.is_control() || c == '/' || c == '\\')
-    {
-        return Err("Invalid document name".into());
+    if !staged.starts_with("localmind-import-") || !staged.ends_with(".part")
+        || !staged.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
+        return Err("Invalid staged document".into());
     }
-    if data.len() > MAX_INPUT.div_ceil(3) * 4 {
-        return Err("Documents must be 5 MB or smaller".into());
-    }
+    let path = app.path().app_cache_dir().map_err(|e| e.to_string())?.join(staged);
     tauri::async_runtime::spawn_blocking(move || {
-        let bytes = STANDARD.decode(data).map_err(|_| "Invalid document data")?;
+        let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        // Unlink before parsing. The open file remains readable on Android and
+        // an extraction error or process interruption cannot retain the import.
+        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        if name.len() > 200 || name.chars().any(|c| c.is_control() || c == '/' || c == '\\') {
+            return Err("Invalid document name".into());
+        }
+        let mut bytes = Vec::new();
+        file.take((MAX_INPUT + 1) as u64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
         let extension = name
             .rsplit_once('.')
             .map(|(_, ext)| ext.to_ascii_lowercase())
@@ -188,7 +192,7 @@ async fn ask(
     let (id, earlier, passages) = {
         let mut connection = db(&store)?;
         let sources = if let Some(document) = document {
-            let passages = if summarize || crate::prompt::whole_document_request(question) {
+            let passages = if summarize || crate::intent::whole_document_request(question) {
                 sql(store::ordered_sections(&connection, document, -1))?
             } else {
                 sql(store::passages(&connection, Some(document), question))?
@@ -209,7 +213,7 @@ async fn ask(
         (id, earlier, sources)
     };
     let whole =
-        document.is_some() && (summarize || crate::prompt::whole_document_request(question));
+        document.is_some() && (summarize || crate::intent::whole_document_request(question));
     let sections = if whole && passages.len() > 3 {
         passages.chunks(2).map(store::context).collect()
     } else {
@@ -230,6 +234,7 @@ async fn ask(
                 prompt,
                 sections,
                 question: question.to_string(),
+                words: crate::intent::requested_words(question).min(100_000),
                 threads,
                 limit,
             },
@@ -242,6 +247,9 @@ async fn ask(
         if !passages.is_empty() {
             let names = store::citations(&passages);
             body.push_str(&format!("\n\nRetrieved excerpts\n{names}"));
+        }
+        if generated.hit_limit {
+            body.push_str("\n\n[Draft incomplete: generation stopped making progress or reached its resource budget.]");
         }
         if generated.stopped {
             body.push_str("\n\n[Generation stopped]");

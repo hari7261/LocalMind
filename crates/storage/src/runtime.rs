@@ -53,15 +53,26 @@ impl Store {
  pub fn delete_document(&self,id:i64)->Result<()>{
   self.0.execute("DELETE FROM documents WHERE id=?1",[id])?;Ok(())
  }
+ pub fn document_sections(&self,id:i64)->Result<Vec<Source>>{
+  let mut stmt=self.0.prepare("SELECT d.name,c.ordinal,c.body FROM chunks c JOIN documents d ON d.id=c.document_id WHERE d.id=? ORDER BY c.ordinal")?;
+  let rows=stmt.query_map([id],|r|Ok(Source{document_name:r.get(0)?,chunk_ordinal:r.get(1)?,excerpt:r.get(2)?}))?;
+  Ok(rows.collect::<rusqlite::Result<_>>()?)
+ }
+ pub fn search_document(&self,id:i64,query:&str)->Result<Vec<Source>>{
+  self.filtered_search(query,Some(id))
+ }
  pub fn search_documents(&self,query:&str)->Result<Vec<Source>>{
+  self.filtered_search(query,None)
+ }
+ fn filtered_search(&self,query:&str,id:Option<i64>)->Result<Vec<Source>>{
   let query=query.split(|c:char|!c.is_alphanumeric()).filter(|s|s.chars().count()>2).take(16).map(|s|format!("\"{}\"",s)).collect::<Vec<_>>().join(" OR ");
   if query.is_empty(){return Ok(vec![])}
-  let mut s=self.0.prepare("SELECT d.name,c.ordinal,c.body FROM chunks_fts JOIN chunks c ON c.id=chunks_fts.rowid JOIN documents d ON d.id=c.document_id WHERE chunks_fts MATCH ?1 ORDER BY bm25(chunks_fts) LIMIT 4")?;
-  let rows=s.query_map([query],|r|Ok(Source{document_name:r.get(0)?,chunk_ordinal:r.get(1)?,excerpt:r.get(2)?}))?;
+  let mut s=self.0.prepare("SELECT d.name,c.ordinal,c.body FROM chunks_fts JOIN chunks c ON c.id=chunks_fts.rowid JOIN documents d ON d.id=c.document_id WHERE chunks_fts MATCH ?1 AND (?2 IS NULL OR d.id=?2) ORDER BY bm25(chunks_fts) LIMIT 4")?;
+  let rows=s.query_map(params![query,id],|r|Ok(Source{document_name:r.get(0)?,chunk_ordinal:r.get(1)?,excerpt:r.get(2)?}))?;
   Ok(rows.collect::<rusqlite::Result<_>>()?)
  }
  pub fn save_reply(&mut self,id:i64,content:&str,sources:&[Source])->Result<i64>{
-  validate(content,16000)?;
+  validate(content,500_000)?;
   let tx=self.0.transaction()?;
   let n=tx.execute("UPDATE conversations SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",[id])?;
   if n==0{return Err(Error::NotFound)}

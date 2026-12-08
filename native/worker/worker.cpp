@@ -56,14 +56,14 @@ bool generate(llama_model* model,const std::string& prompt,int threads){
  llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
  for(uint32_t i=0;i<MAX_NEW;++i){
   const auto token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
-  if(llama_vocab_is_eog(vocab,token))break;
+  if(llama_vocab_is_eog(vocab,token))return emit(2,nullptr,0);
   std::array<char,4096> piece{};
   const int n=llama_token_to_piece(vocab,token,piece.data(),piece.size(),0,false);
   if(n<0||size_t(n)>piece.size())return error("Token output exceeds limit");
   if(n>0&&!emit(1,piece.data(),n))return false;
   if(i+1<MAX_NEW&&!decode(&token,1,count+static_cast<llama_pos>(i)))return error("Generation decode failed");
  }
- return emit(2,nullptr,0);
+ return emit(5,nullptr,0);
 }
 #ifdef _WIN32
 bool lockdown(){

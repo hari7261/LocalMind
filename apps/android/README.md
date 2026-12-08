@@ -3,7 +3,7 @@
 LocalMind bundles a quantized Qwen3 0.6B model with the APK. After installing the APK, open the app and send a message to prepare the model and generate a response locally. The first run needs roughly 357 MB of free app storage in addition to the installed APK. Generation uses the CPU. Internet access is used for user-initiated model downloads. Chat and document processing run locally. App backup is disabled.
 
 - **Chat** supports incremental responses, cancellation, and recent conversation context, formatted Markdown, and draft continuation. Replies default to 768 tokens on a new install. Settings supports up to 1,536 tokens per reply. Continue writing uses the latest saved draft’s ending in the same chat; book-length work is generated in sections.
-- **Library** imports UTF-8 TXT, Markdown and CSV, text-based PDF, DOCX, and XLSX through Android's local file picker. The 5 MB input limit also applies after opening the selected URI. Search uses SQLite FTS5. Document questions retrieve up to three excerpts and include their section numbers. Summary uses excerpts from the beginning of the document.
+- **Library** imports UTF-8 TXT, Markdown and CSV, text-based PDF, DOCX, and XLSX through Android's local file picker. The 32 MB input limit also applies after opening the selected URI. Search uses SQLite FTS5. Document questions retrieve up to three excerpts and include their section numbers. Whole-document summaries process ordered sections in groups before synthesis.
 - **History** saves conversations in the app's private SQLite database and supports deletion or explicit sharing through Android's share sheet.
 - **Settings** controls CPU threads and the response token limit.
 

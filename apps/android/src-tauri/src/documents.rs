@@ -1,7 +1,7 @@
 #[cfg(test)]
 use std::io::Write;
 use std::io::{Cursor, Read};
-pub const MAX_INPUT: usize = 5_000_000;
+pub const MAX_INPUT: usize = 32_000_000;
 const MAX_OUTPUT: usize = 2_000_000;
 const MAX_ARCHIVE: u64 = 32_000_000;
 

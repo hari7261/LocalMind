@@ -3,7 +3,6 @@ package com.localmind.android
 import android.app.Activity
 import android.content.Intent
 import android.provider.OpenableColumns
-import android.util.Base64
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -25,6 +24,7 @@ class GenerationArgs {
     lateinit var prompt: String
     lateinit var question: String
     var sections: Array<String> = emptyArray()
+    var words: Int = 0
     var threads: Int = 0
     var limit: Int = 0
 }
@@ -203,7 +203,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
         }
         stage = "generating"
         val firstPrompt = request
-        val target = requestedWords(args.question)
+        val target = args.words
         var previous = ""
         repeat(128) {
             if (cancelled.get()) return 1
@@ -225,14 +225,6 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
             }
         }
         return 2
-    }
-
-    private fun requestedWords(question: String): Int {
-        val match = Regex("""\b(\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)[ -]+(pages?|words?)\b""",
-            RegexOption.IGNORE_CASE).find(question) ?: return 0
-        val numbers = listOf("", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
-        val amount = match.groupValues[1].toIntOrNull() ?: numbers.indexOf(match.groupValues[1].lowercase())
-        return if (match.groupValues[2].startsWith("page", true)) amount * 250 else amount
     }
 
     @Command
@@ -286,20 +278,29 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
                 val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
                     ?: error("Unable to read the selected file name")
-                val bytes = ByteArrayOutputStream()
-                resolver.openInputStream(uri)?.use { stream ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val count = stream.read(buffer)
-                        if (count < 0) break
-                        check(bytes.size() + count <= 5_000_000) { "Documents must be 5 MB or smaller" }
-                        bytes.write(buffer, 0, count)
-                    }
-                } ?: error("Unable to open the selected document")
-                invoke.resolve(JSObject().apply {
-                    put("name", name)
-                    put("data", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
-                })
+                val staged = File.createTempFile("localmind-import-", ".part", activity.cacheDir)
+                try {
+                    resolver.openInputStream(uri)?.use { stream ->
+                        staged.outputStream().buffered().use { out ->
+                            val buffer = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val count = stream.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                check(total <= 32_000_000L) { "Documents must be 32 MB or smaller" }
+                                out.write(buffer, 0, count)
+                            }
+                        }
+                    } ?: error("Unable to open the selected document")
+                    invoke.resolve(JSObject().apply {
+                        put("name", name)
+                        put("staged", staged.name)
+                    })
+                } catch (e: Exception) {
+                    staged.delete()
+                    throw e
+                }
             } catch (e: Exception) {
                 invoke.reject(e.message ?: "Unable to import the selected document")
             } finally {

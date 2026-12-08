@@ -1,3 +1,5 @@
+#[path = "../../../../shared/intent.rs"]
+mod intent;
 #[cfg(any(target_os = "android", test))]
 mod documents;
 #[cfg(any(target_os = "android", test))]
