@@ -18,6 +18,7 @@ using Clock = std::chrono::steady_clock;
 using Model = std::unique_ptr<llama_model, decltype(&llama_model_free)>;
 std::mutex model_mutex;
 Model model(nullptr, llama_model_free);
+std::string loaded_path;
 std::once_flag backend;
 std::atomic_bool cancelled{false};
 
@@ -73,7 +74,8 @@ GenerationEnd generate(Run &run, const char *path, const std::string &prompt, in
         }, nullptr);
         llama_backend_init();
     });
-    if (!model) {
+    if (!model || loaded_path != path) {
+        model.reset();
         auto config = llama_model_default_params();
         config.n_gpu_layers = 0;
         config.load_mode = LLAMA_LOAD_MODE_MMAP;
@@ -82,6 +84,7 @@ GenerationEnd generate(Run &run, const char *path, const std::string &prompt, in
         };
         config.progress_callback_user_data = &run;
         model.reset(llama_model_load_from_file(path, config));
+        loaded_path = path;
         if (!model) {
             if (run.stopped()) {
                 return GenerationEnd::stopped;
@@ -162,7 +165,7 @@ GenerationEnd generate(Run &run, const char *path, const std::string &prompt, in
 } // namespace
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_localmind_android_EnginePlugin_runModel(
+Java_com_localmind_android_EnginePlugin_nativeRun(
     JNIEnv *env, jobject plugin, jstring path, jbyteArray prompt, jint threads, jint limit) {
     const jclass type = env->GetObjectClass(plugin);
     const jmethodID publish = env->GetMethodID(type, "publish", "([B)V");

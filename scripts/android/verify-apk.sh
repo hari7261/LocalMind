@@ -7,10 +7,7 @@ sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 tools="$sdk/build-tools/36.0.0"
 "$tools/apksigner" verify --verbose "$apk"
 "$tools/zipalign" -c -P 16 -v 4 "$apk" > /dev/null
-if "$tools/aapt" dump permissions "$apk" | grep -F 'android.permission.INTERNET'; then
-  echo "The packaged app requests Internet access." >&2
-  exit 1
-fi
+"$tools/aapt" dump permissions "$apk" | grep -F 'android.permission.INTERNET' >/dev/null
 python3 - "$apk" "$abi" <<'PY'
 import gzip
 import hashlib

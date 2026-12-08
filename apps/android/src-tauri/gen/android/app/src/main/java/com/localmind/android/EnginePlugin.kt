@@ -30,12 +30,19 @@ class GenerationArgs {
 }
 
 @InvokeArg
+class PackArgs {
+    lateinit var id: String
+    lateinit var action: String
+}
+
+@InvokeArg
 class ShareArgs {
     lateinit var text: String
 }
 
 @TauriPlugin
 class EnginePlugin(private val activity: Activity) : Plugin(activity) {
+    private val packs = ModelPacks(activity)
     private val executor = Executors.newSingleThreadExecutor()
     private val documentIo = Executors.newSingleThreadExecutor()
     private val pickingDocument = AtomicBoolean(false)
@@ -45,7 +52,50 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     private var scratch: ByteArrayOutputStream? = null
     @Volatile private var stage = "idle"
 
-    private external fun runModel(path: String, prompt: ByteArray, threads: Int, limit: Int): Int
+    private external fun nativeRun(path: String, prompt: ByteArray, threads: Int, limit: Int): Int
+
+    private fun runModel(path: String, prompt: ByteArray, threads: Int, limit: Int): Int {
+        val formatted = if (File(path).name == MODEL) prompt else
+            prompt.toString(Charsets.UTF_8).replace("<|im_start|>assistant\n<think>\n\n</think>\n\n", "<|im_start|>assistant\n").toByteArray()
+        return nativeRun(path, formatted, threads, limit)
+    }
+
+    @Command
+    fun catalog(invoke: Invoke) {
+        invoke.resolve(JSObject().apply { put("packs", packs.inventory()) })
+    }
+
+    @Command
+    fun managePack(invoke: Invoke) {
+        val args = invoke.parseArgs(PackArgs::class.java)
+        if (!busy.compareAndSet(false, true)) {
+            invoke.reject("The model engine is busy")
+            return
+        }
+        executor.execute {
+            try {
+                when (args.action) {
+                    "remove" -> packs.remove(args.id)
+                    "bundled" -> packs.select("")
+                    "install" -> {
+                        val model = packs.install(args.id)
+                        setNativeCancelled(false)
+                        scratch = ByteArrayOutputStream()
+                        val end = runModel(model.absolutePath, prompt("Answer with the numeral only.", "What is two plus two?").toByteArray(), 2, 32)
+                        check(end != 1 && Regex("""\b4\b""").containsMatchIn(scratch!!.toString("UTF-8"))) { "Model trial failed. Previous selection retained." }
+                        packs.select(args.id)
+                    }
+                    else -> error("Unknown model action")
+                }
+                invoke.resolve(JSObject())
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "Model operation failed")
+            } finally {
+                scratch = null
+                busy.set(false)
+            }
+        }
+    }
 
     private external fun setNativeCancelled(value: Boolean)
 
@@ -75,7 +125,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
             val result = JSObject()
             var error: String? = null
             try {
-                val model = prepareModel()
+                val model = packs.selected() ?: prepareModel()
                 if (model == null || cancelled.get()) {
                     result.put("stopped", true)
                     result.put("hit_limit", false)

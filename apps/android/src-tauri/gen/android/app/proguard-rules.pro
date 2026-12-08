@@ -3,3 +3,4 @@
 -keep class com.localmind.android.EnginePlugin { *; }
 -keep class com.localmind.android.GenerationArgs { *; }
 -keep class com.localmind.android.ShareArgs { *; }
+-keep class com.localmind.android.PackArgs { *; }

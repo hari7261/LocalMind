@@ -44,6 +44,7 @@ rm -f "$assets/Qwen3-0.6B-Q4_K_M.gguf"
 staging="$assets/.model.partial"
 gzip -n -6 -c "$model" > "$staging"
 mv -f "$staging" "$assets/$model_name.ggz"
+cp "$root/models/catalog.json" "$assets/"
 cp "$llama/LICENSE" "$assets/llama.cpp-LICENSE.txt"
 cp "$android/model/Qwen3-LICENSE.txt" "$android/model/NOTICE.txt" "$assets/"
 

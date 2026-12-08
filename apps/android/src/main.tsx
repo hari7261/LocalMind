@@ -1,3 +1,4 @@
+import { ModelCatalog } from "./ModelCatalog";
 import { invoke } from "@tauri-apps/api/core";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -295,7 +296,7 @@ function App() {
         </section>}
         {page === "Settings" && <section>
           <h2>Settings</h2>
-          <article><strong>Model</strong><p>Qwen3 0.6B · Q3_K_S · CPU inference</p></article>
+          <ModelCatalog disabled={running} />
           <label className="setting">CPU threads <select aria-label="CPU threads" value={threads} disabled={running}
             onChange={e => { const value = Number(e.target.value); setThreads(value); localStorage.setItem("threads", String(value)); }}>
             {[1, 2, 3, 4].map(value => <option key={value}>{value}</option>)}
