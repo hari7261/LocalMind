@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { invoke } from "@tauri-apps/api/core";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -8,7 +9,22 @@ const components = {
   img: ({ alt }: { alt?: string }) => <span>{alt}</span>,
 };
 
-export const Reply = memo(function Reply({ text }: { text: string }) {
+function Source({ label, document }: { label: string; document?: number }) {
+  const [excerpt, setExcerpt] = useState("");
+  if (!document) return <>{label}</>;
+  const section = Number(label.match(/[(]section (\d+)[)]$/)?.[1]);
+  return <details onToggle={event => {
+    if (event.currentTarget.open && !excerpt) {
+      invoke<string>("cited_section", { document, section })
+        .then(setExcerpt).catch(error => setExcerpt(String(error)));
+    }
+  }}>
+    <summary>{label}</summary>
+    <blockquote>{excerpt || "Opening excerpt…"}</blockquote>
+  </details>;
+}
+
+export const Reply = memo(function Reply({ text, document }: { text: string; document?: number }) {
   const separator = "\n\nRetrieved excerpts\n";
   const start = text.lastIndexOf(separator);
   const lines = start < 0 ? [] : text.slice(start + separator.length).trim().split("\n");
@@ -20,7 +36,7 @@ export const Reply = memo(function Reply({ text }: { text: string }) {
     </Markdown>
     {sources.length > 0 && <section className="citations" aria-label="Retrieved excerpts">
       <p>Retrieved excerpts</p>
-      <ol>{sources.map((source, index) => <li key={index}>{source.replace(/^\[\d+\] /, "")}</li>)}</ol>
+      <ol>{sources.map((source, index) => <li key={index}><Source document={document} label={source.replace(/^\[\d+\] /, "")} /></li>)}</ol>
     </section>}
   </div>;
 });

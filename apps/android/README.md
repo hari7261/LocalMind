@@ -2,12 +2,12 @@
 
 LocalMind bundles a quantized Qwen3 0.6B model with the APK. After installing the APK, open the app and send a message to prepare the model and generate a response locally. The first run needs roughly 357 MB of free app storage in addition to the installed APK. Generation uses the CPU. Internet access is used for user-initiated model downloads. Chat and document processing run locally. App backup is disabled.
 
-- **Chat** supports incremental responses, cancellation, and recent conversation context, formatted Markdown, and draft continuation. Replies default to 768 tokens on a new install. Settings supports up to 1,536 tokens per reply. Continue writing uses the latest saved draft’s ending in the same chat; book-length work is generated in sections.
-- **Library** imports UTF-8 TXT, Markdown and CSV, text-based PDF, DOCX, and XLSX through Android's local file picker. The 32 MB input limit also applies after opening the selected URI. Search uses SQLite FTS5. Document questions retrieve up to three excerpts and include their section numbers. Whole-document summaries process ordered sections in groups before synthesis.
+- **Chat** supports incremental responses, cancellation, and recent conversation context, formatted Markdown, and draft continuation. The engine automatically generates additional chunks for longer replies. Reopening an interrupted chat resumes its saved draft.
+- **Library** imports UTF-8 TXT, Markdown and CSV, PDF (with bundled Latin-script OCR for scanned pages), DOCX, and XLSX through Android's local file picker. The 32 MB input limit also applies after opening the selected URI. Search uses SQLite FTS5. Document questions retrieve up to three excerpts and link to their indexed sections. Whole-document summaries process ordered sections in groups before synthesis.
 - **History** saves conversations in the app's private SQLite database and supports deletion or explicit sharing through Android's share sheet.
-- **Settings** controls CPU threads and the response token limit.
+- **Settings** controls CPU threads and the generation chunk size and optional model downloads.
 
-The Android database is app-private and uses Android's storage sandbox. It does not use Windows' SQLCipher vault format. OCR, embeddings, agent tools, workflows, schedules, graphs, and Windows backup compatibility are outside this Android implementation. Section numbers refer to indexed text chunks. They are independent of PDF page numbers.
+The Android database is app-private and uses Android's storage sandbox. It does not use Windows' SQLCipher vault format. Embeddings, agent tools, workflows, schedules, graphs, and Windows backup compatibility are outside this Android implementation. Section numbers refer to indexed text chunks. They are independent of PDF page numbers.
 
 ## Build on a Linux host
 
@@ -23,8 +23,8 @@ scripts/android/prepare.sh
 (cd apps/android && npm run tauri -- android build --ci --apk --split-per-abi --target aarch64)
 ```
 
-Preparation checks the llama.cpp commit and model SHA-256, then puts the model and redistribution notices into the Android assets. Build downloads require network access. The packaged app uses no remote inference, model download, or CDN assets.
+Preparation checks the llama.cpp commit and model SHA-256, then puts the model and redistribution notices into the Android assets. Build downloads require network access. The packaged app includes everything required for local inference with the bundled model.
 
-Use `scripts/android/sign-apk.sh` with the generated unsigned release APK, an output path, and a local development keystore path. Retain the keystore to install updates over this build. The GitHub Actions build uses a fresh development key, so installing a later CI build may require removing a previous build first. Uninstalling deletes that installation's private data.
+Use `scripts/android/sign-apk.sh` with the generated unsigned release APK, an output path, and a local development keystore path. Retain the keystore to install updates over this build. The default GitHub Actions build uses a fresh development key, so installing a later CI build may require removing a previous build first. Uninstalling deletes that installation's private data.
 
 `scripts/android/verify-apk.sh <signed-apk>` checks the signature, APK alignment, ARM64-only native libraries, manifest permissions, model hash, and license files. The Android workflow publishes the signed ARM64 artifact after package validation and runs installed tests in airplane mode on a separate x86_64 APK. WebView automation is enabled only for the x86_64 APK built by CI. The workflow does not measure ARM64 handset latency, memory usage, thermal behavior, or compatibility across Android vendor builds.

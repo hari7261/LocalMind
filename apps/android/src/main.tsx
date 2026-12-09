@@ -7,7 +7,7 @@ import { Reply, StreamingReply } from "./reply";
 import "./styles.css";
 
 type Chat = { id: number; title: string };
-type Message = { role: string; body: string };
+type Message = { document?: number; role: string; body: string };
 type DocumentItem = { id: number; name: string };
 type Passage = { name: string; section: number; text: string };
 type Page = "Chat" | "Library" | "History" | "Settings";
@@ -258,7 +258,7 @@ function App() {
           </section>}
           <div className="messages">
             {messages.map((item, i) => <article className={item.role} key={i}>
-              <strong>{item.role === "user" ? "You" : "LocalMind"}</strong>{item.role === "assistant" ? <Reply text={item.body} /> : <p>{item.body}</p>}
+              <strong>{item.role === "user" ? "You" : "LocalMind"}</strong>{item.role === "assistant" ? <Reply text={item.body} document={item.document} /> : <p>{item.body}</p>}
             </article>)}
             {pending && <article className="user"><strong>You</strong><p>{pending}</p></article>}
             {running && <article className="assistant" aria-busy="true"><strong>LocalMind</strong>

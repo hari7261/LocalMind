@@ -88,6 +88,9 @@ try {
   assert.match(grounded, /ORCHID-742/);
   assert.match(grounded, /Retrieved excerpts/);
   assert.ok(grounded.includes(fixtureName));
+  const citation = page.locator(".assistant details").last();
+  await citation.locator("summary").click();
+  await citation.locator("blockquote").filter({hasText:code}).waitFor();
   await button(page, "Summary").click();
   assert.match(await answer(page), /Retrieved excerpts/);
   console.log("System picker, indexing, preview, retrieval and summary passed");
@@ -112,7 +115,7 @@ try {
   await ask(page, "Write a 90 word letter thanking a colleague for their help.");
   const letter = await answer(page, 720_000);
   assert.doesNotMatch(letter, /Draft incomplete|Generation stopped/);
-  assert.ok(letter.trim().split(/\s+/).length >= 90, "Letter ended early");
+  assert.ok((await replies.last().locator(".reply").innerText()).trim().split(/\s+/).length >= 90, "Letter ended early");
   assert.equal(await replies.count(), before + 1);
   assert.equal(await button(page, "Continue writing").count(), 0);
   console.log("Automatic multi-slice writing passed");

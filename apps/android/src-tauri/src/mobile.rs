@@ -1,6 +1,6 @@
 use crate::{
     documents::{extract, MAX_INPUT},
-    store::{self, Conversation, Document, Message, Passage, Store},
+    store::{self, Conversation, Document, Passage, Store},
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -74,9 +74,31 @@ fn chats(store: State<'_, Store>) -> Result<Vec<Conversation>> {
 }
 
 #[tauri::command]
-fn history(store: State<'_, Store>, id: i64) -> Result<Vec<Message>> {
+fn history(store: State<'_, Store>, id: i64) -> Result<Vec<serde_json::Value>> {
     let connection = db(&store)?;
-    sql(store::messages(&connection, id))
+    let mut query = sql(connection.prepare(
+        "SELECT role,body,source_document FROM messages WHERE conversation=? ORDER BY id",
+    ))?;
+    let rows = sql(query.query_map([id], |row| {
+        Ok(serde_json::json!({
+            "role":row.get::<_,String>(0)?, "body":row.get::<_,String>(1)?,
+            "document":row.get::<_,Option<i64>>(2)?
+        }))
+    }))?;
+    sql(rows.collect())
+}
+
+#[tauri::command]
+fn cited_section(store: State<'_, Store>, document: i64, section: i64) -> Result<String> {
+    let connection = db(&store)?;
+    sql(connection
+        .query_row(
+            "SELECT text FROM passages WHERE document=? AND section=?",
+            params![document, section],
+            |r| r.get(0),
+        )
+        .optional())?
+    .ok_or_else(|| "This document is no longer in the library.".into())
 }
 
 #[tauri::command]
@@ -319,9 +341,14 @@ async fn ask(
             let citations = store::citations(&passages);
             let json = serde_json::to_string(&request).map_err(|e| e.to_string())?;
             sql(store::save_answer(&tx, id, "[Draft in progress]"))?;
+            let message = tx.last_insert_rowid();
+            sql(tx.execute(
+                "UPDATE messages SET source_document=? WHERE id=?",
+                params![document, message],
+            ))?;
             sql(tx.execute(
                 "INSERT INTO draft_jobs(conversation,message,request,citations) VALUES(?,?,?,?)",
-                params![id, tx.last_insert_rowid(), json, citations],
+                params![id, message, json, citations],
             ))?;
             (id, request, citations)
         };
@@ -471,6 +498,7 @@ pub fn run() {
             chats,
             history,
             conversation_state,
+            cited_section,
             remove_chat,
             library,
             preview,

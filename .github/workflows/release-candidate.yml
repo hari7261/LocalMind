@@ -21,7 +21,7 @@ jobs:
           [[ "$GITHUB_REF_NAME" == "v$version-rc."* ]]
           mkdir -p release-files
           for workflow in ci installed-desktop android offline-package release-audit; do
-            run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs" -f head_sha="$GITHUB_SHA" --jq '[.workflow_runs[] | select(.event=="push" or .event=="workflow_dispatch")] | first | select(.conclusion=="success") | .id')
+            run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs" -f head_sha="$GITHUB_SHA" -f branch=validation/localmind-0.3 --jq '[.workflow_runs[] | select(.event=="push" or .event=="workflow_dispatch")] | first | select(.conclusion=="success") | .id')
             [[ "$run" =~ ^[0-9]+$ ]] || { echo "Missing successful $workflow run for $GITHUB_SHA"; exit 1; }
             case "$workflow" in
               android) gh run download "$run" -n localmind-android-arm64 -D release-files ;;

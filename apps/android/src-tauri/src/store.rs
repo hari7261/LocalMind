@@ -49,7 +49,7 @@ impl Store {
                  COMMIT;"
             )?;
         }
-        if version > 2 {
+        if version > 3 {
             return Err(rusqlite::Error::InvalidQuery);
         }
         if version < 2 {
@@ -60,6 +60,11 @@ impl Store {
                     message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
                     request TEXT NOT NULL, citations TEXT NOT NULL, body TEXT NOT NULL DEFAULT '');
                 PRAGMA user_version=2; COMMIT;")?;
+        }
+        if version < 3 {
+            db.execute_batch("BEGIN;
+                ALTER TABLE messages ADD COLUMN source_document INTEGER REFERENCES documents(id) ON DELETE SET NULL;
+                PRAGMA user_version=3; COMMIT;")?;
         }
         Ok(Self(Mutex::new(db)))
     }
