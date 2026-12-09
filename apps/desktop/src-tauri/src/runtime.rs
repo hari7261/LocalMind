@@ -176,7 +176,7 @@ fn summarize_sections(app:&AppHandle,model:&Model,sources:&[Source],flag:&Atomic
   let request=if whole {
    let notes=summarize_sections(&app,&model,&sources,&lease.flag)?;
    prompt("",&format!("{content}\nOrdered notes from the whole document:\n{notes}"),&[],"Summarize the source material.")
-  } else {prompt(&history,&content,&sources,"Answer the request accurately.")};
+  } else {prompt(&history,&content,&sources,if sources.is_empty() && crate::intent::creative_request(&content) {"Creative writing."} else {"Answer the request accurately."})};
   let answer=crate::persistent::generate(&app,&model,&request,&lease.flag,Some(id))?;
   with_store(app.state::<AppStore>(),|s|s.save_reply(id,&answer,&sources))
  }).await.map_err(|e|e.to_string())?

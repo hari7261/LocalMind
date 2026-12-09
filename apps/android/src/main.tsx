@@ -178,10 +178,10 @@ function App() {
     setNotice("");
     setImporting(true);
     try {
-      const id = await invoke<number | null>("import_document");
-      if (id !== null) {
+      const result = await invoke<{id:number;unreadable:number[]} | null>("import_document");
+      if (result !== null) {
         await refresh();
-        setNotice("Document indexed.");
+        setNotice(result.unreadable.length ? "Indexed readable text. Unreadable pages: " + result.unreadable.join(", ") : "Document indexed.");
       }
     } catch (reason) {
       report(reason);
@@ -269,7 +269,7 @@ function App() {
         </>}
         {page === "Library" && <section>
           <h2>Document library</h2>
-          <p>Import TXT, Markdown, CSV, text-based PDF, DOCX, or XLSX files up to 32 MB.</p>
+          <p>Import TXT, Markdown, CSV, PDF with offline Latin-script OCR, DOCX, or XLSX files up to 32 MB.</p>
           <button disabled={importing} onClick={() => void importFile()}>
             {importing ? "Importing…" : "Import document"}
           </button>

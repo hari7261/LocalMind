@@ -51,8 +51,8 @@ async function answer(page, timeout = 270_000) {
   return page.locator(".messages article.assistant").last().innerText();
 }
 
-function androidActivity(stage) {
-  execFileSync("python3", ["scripts/android/e2e.py", stage, fixtureName], { stdio: "inherit" });
+function androidActivity(stage, filename = fixtureName) {
+  execFileSync("python3", ["scripts/android/e2e.py", stage, filename], { stdio: "inherit" });
 }
 
 try {
@@ -135,6 +135,16 @@ try {
   page.once("dialog", dialog => dialog.accept());
   await button(page, "Delete document").click();
   await page.getByText(fixtureName, { exact: true }).waitFor({ state: "hidden" });
+
+  const scan = "shipment-scan.pdf";
+  adb("push", "scripts/android/fixtures/" + scan, "/sdcard/Download/" + scan);
+  shell("content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", "/sdcard/Download/" + scan);
+  await button(page, "Import document").click();
+  androidActivity("pick", scan);
+  await page.getByText(scan, { exact: true }).waitFor({timeout:90_000});
+  await button(page,"Preview").click();
+  await page.getByText(/Shipment 257 arrived Friday/i).waitFor();
+  console.log("Bundled PDF OCR recognized the offline scan");
 
   await button(page, "History").click();
   await button(arithmetic, "Share chat").click();

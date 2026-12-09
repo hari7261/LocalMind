@@ -25,6 +25,7 @@ class GenerationArgs {
     lateinit var question: String
     var sections: Array<String> = emptyArray()
     var initial: String = ""
+    var creative: Boolean = false
     var words: Int = 0
     var threads: Int = 0
     var limit: Int = 0
@@ -53,12 +54,12 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     private var scratch: ByteArrayOutputStream? = null
     @Volatile private var stage = "idle"
 
-    private external fun nativeRun(path: String, prompt: ByteArray, threads: Int, limit: Int): Int
+    private external fun nativeRun(path: String, prompt: ByteArray, threads: Int, limit: Int, creative: Boolean): Int
 
-    private fun runModel(path: String, prompt: ByteArray, threads: Int, limit: Int): Int {
+    private fun runModel(path: String, prompt: ByteArray, threads: Int, limit: Int, creative: Boolean = false): Int {
         val formatted = if (File(path).name == MODEL) prompt else
             prompt.toString(Charsets.UTF_8).replace("<|im_start|>assistant\n<think>\n\n</think>\n\n", "<|im_start|>assistant\n").toByteArray()
-        return nativeRun(path, formatted, threads, limit)
+        return nativeRun(path, formatted, threads, limit, creative)
     }
 
     @Command
@@ -211,7 +212,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
         var sectionStart = 0
         repeat(128) {
             if (cancelled.get()) return 1
-            val end = runModel(model.absolutePath, request.toByteArray(), args.threads, args.limit)
+            val end = runModel(model.absolutePath, request.toByteArray(), args.threads, args.limit, args.creative)
             if (end == 1) return 1
             val draft = text()
             val words = draft.trim().split(Regex("\\s+")).size
@@ -246,6 +247,18 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
         cancelled.set(true)
         setNativeCancelled(true)
         invoke.resolve(JSObject())
+    }
+
+    @Command
+    fun pdfOcr(invoke: Invoke) {
+        val args = invoke.parseArgs(PdfArgs::class.java)
+        documentIo.execute {
+            try {
+                invoke.resolve(JSObject().apply { put("pages", readMissingPages(activity.cacheDir, args)) })
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "Unable to read PDF")
+            }
+        }
     }
 
     @Command

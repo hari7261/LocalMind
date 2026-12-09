@@ -4,3 +4,4 @@
 -keep class com.localmind.android.GenerationArgs { *; }
 -keep class com.localmind.android.ShareArgs { *; }
 -keep class com.localmind.android.PackArgs { *; }
+-keep class com.localmind.android.PdfArgs { *; }

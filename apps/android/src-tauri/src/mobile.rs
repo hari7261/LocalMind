@@ -22,6 +22,8 @@ struct GenerateRequest {
     question: String,
     words: usize,
     initial: String,
+    #[serde(default)]
+    creative: bool,
     threads: u32,
     limit: u32,
 }
@@ -115,7 +117,7 @@ fn remove_document(store: State<'_, Store>, id: i64) -> Result<()> {
 }
 
 #[tauri::command]
-async fn import_document(app: AppHandle) -> Result<Option<i64>> {
+async fn import_document(app: AppHandle) -> Result<Option<serde_json::Value>> {
     let picked: PickedDocument = app
         .state::<Native>()
         .0
@@ -141,12 +143,16 @@ async fn import_document(app: AppHandle) -> Result<Option<i64>> {
         .path()
         .app_cache_dir()
         .map_err(|e| e.to_string())?
-        .join(staged);
+        .join(&staged);
     tauri::async_runtime::spawn_blocking(move || {
         let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
-        // Unlink before parsing. The open file remains readable on Android and
-        // an extraction error or process interruption cannot retain the import.
-        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        struct StagedFile(std::path::PathBuf);
+        impl Drop for StagedFile {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let _cleanup = StagedFile(path);
         if name.len() > 200
             || name
                 .chars()
@@ -162,10 +168,49 @@ async fn import_document(app: AppHandle) -> Result<Option<i64>> {
             .rsplit_once('.')
             .map(|(_, ext)| ext.to_ascii_lowercase())
             .ok_or("The document has no file extension")?;
-        let text = extract(&extension, &bytes)?;
+        let mut missing = Vec::new();
+        let text = if extension == "pdf" {
+            if bytes.len() > MAX_INPUT || !bytes.starts_with(b"%PDF-") {
+                return Err("Invalid PDF".into());
+            }
+            let parsed = pdf_extract::extract_text_from_mem_by_pages(&bytes).unwrap_or_default();
+            let readable: Vec<_> = parsed
+                .iter()
+                .enumerate()
+                .filter(|(_, text)| !text.trim().is_empty())
+                .map(|(i, _)| i)
+                .collect();
+            #[derive(Deserialize)]
+            struct Ocr {
+                pages: Vec<String>,
+            }
+            let ocr: Ocr =
+                tauri::async_runtime::block_on(app.state::<Native>().0.run_mobile_plugin_async(
+                    "pdfOcr",
+                    serde_json::json!({"staged":staged,"readable":readable}),
+                ))
+                .map_err(|e| e.to_string())?;
+            let mut result = String::new();
+            for (i, scanned) in ocr.pages.iter().enumerate() {
+                let text = parsed
+                    .get(i)
+                    .map(String::as_str)
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or(scanned);
+                if text.trim().is_empty() {
+                    missing.push(i + 1);
+                    continue;
+                }
+                result.push_str(&format!("\nPage {}\n{}\n", i + 1, text));
+            }
+            crate::documents::check_output(result)?
+        } else {
+            extract(&extension, &bytes)?
+        };
         let store = app.state::<Store>();
         let mut connection = db(&store)?;
-        sql(store::insert_document(&mut connection, &name, &text)).map(Some)
+        let id = sql(store::insert_document(&mut connection, &name, &text))?;
+        Ok(Some(serde_json::json!({"id":id,"unreadable":missing})))
     })
     .await
     .map_err(|_| "Document extraction failed")?
@@ -269,6 +314,7 @@ async fn ask(
                 threads,
                 limit,
                 initial: String::new(),
+                creative: document.is_none() && crate::intent::creative_request(question),
             };
             let citations = store::citations(&passages);
             let json = serde_json::to_string(&request).map_err(|e| e.to_string())?;

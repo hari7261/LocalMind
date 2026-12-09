@@ -63,6 +63,24 @@ pub(crate) fn requested_words(request: &str) -> usize {
     0
 }
 
+pub fn creative_request(request: &str) -> bool {
+    let lower = request.to_lowercase();
+    lower.split(|c: char| !c.is_alphabetic()).any(|w| {
+        matches!(
+            w,
+            "write"
+                | "rewrite"
+                | "compose"
+                | "brainstorm"
+                | "imagine"
+                | "story"
+                | "poem"
+                | "essay"
+                | "letter"
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

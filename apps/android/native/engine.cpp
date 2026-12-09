@@ -61,7 +61,7 @@ std::string string_bytes(JNIEnv *env, jbyteArray input) {
 
 enum class GenerationEnd { finished, stopped, limit };
 
-GenerationEnd generate(Run &run, const char *path, const std::string &prompt, int threads, int limit) {
+GenerationEnd generate(Run &run, const char *path, const std::string &prompt, int threads, int limit, bool creative) {
     std::lock_guard<std::mutex> lock(model_mutex);
     if (run.stopped()) {
         return GenerationEnd::stopped;
@@ -118,9 +118,17 @@ GenerationEnd generate(Run &run, const char *path, const std::string &prompt, in
     std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
         llama_batch_ext_init(ctx.get()), llama_batch_ext_free);
     std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
-        llama_sampler_init_greedy(), llama_sampler_free);
+        llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
     if (!batch || !sampler) {
         throw std::runtime_error("Unable to initialize text generation");
+    }
+    if (creative) {
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(40));
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.85f, 1));
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(0.65f));
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    } else {
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_greedy());
     }
     auto decode = [&](const llama_token *input, int length, llama_pos position, bool output) {
         llama_batch_ext_clear(batch.get());
@@ -166,7 +174,7 @@ GenerationEnd generate(Run &run, const char *path, const std::string &prompt, in
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_localmind_android_EnginePlugin_nativeRun(
-    JNIEnv *env, jobject plugin, jstring path, jbyteArray prompt, jint threads, jint limit) {
+    JNIEnv *env, jobject plugin, jstring path, jbyteArray prompt, jint threads, jint limit, jboolean creative) {
     const jclass type = env->GetObjectClass(plugin);
     const jmethodID publish = env->GetMethodID(type, "publish", "([B)V");
     if (publish == nullptr) {
@@ -182,7 +190,7 @@ Java_com_localmind_android_EnginePlugin_nativeRun(
             throw std::runtime_error("Invalid native generation settings");
         }
         Run run{env, plugin, publish};
-        end = generate(run, path_bytes, string_bytes(env, prompt), threads, limit);
+        end = generate(run, path_bytes, string_bytes(env, prompt), threads, limit, creative == JNI_TRUE);
     } catch (const std::exception &e) {
         if (!env->ExceptionCheck()) {
             env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), e.what());

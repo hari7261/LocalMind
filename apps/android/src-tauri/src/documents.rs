@@ -23,7 +23,7 @@ fn archive(bytes: &[u8]) -> Result<zip::ZipArchive<Cursor<&[u8]>>, String> {
     }
     Ok(z)
 }
-fn check_output(s: String) -> Result<String, String> {
+pub(crate) fn check_output(s: String) -> Result<String, String> {
     if s.trim().is_empty() {
         return Err("No extractable text. Use a document with a text layer.".into());
     }
