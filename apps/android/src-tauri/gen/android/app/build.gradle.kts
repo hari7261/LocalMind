@@ -24,7 +24,8 @@ android {
         minSdk = 26
         targetSdk = 36
         buildConfigField("boolean", "EMULATOR_WEBVIEW_TEST", "false")
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
+        versionCode = providers.environmentVariable("LOCALMIND_ANDROID_CODE").orNull?.toInt()?.let { 1_000_000 + it }
+            ?: tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
     productFlavors.named("x86_64") {

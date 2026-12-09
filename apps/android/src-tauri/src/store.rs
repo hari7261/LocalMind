@@ -49,6 +49,18 @@ impl Store {
                  COMMIT;"
             )?;
         }
+        if version > 2 {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        if version < 2 {
+            db.execute_batch("BEGIN;
+                ALTER TABLE conversations ADD COLUMN document INTEGER REFERENCES documents(id) ON DELETE SET NULL;
+                CREATE TABLE draft_jobs(
+                    conversation INTEGER PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+                    message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                    request TEXT NOT NULL, citations TEXT NOT NULL, body TEXT NOT NULL DEFAULT '');
+                PRAGMA user_version=2; COMMIT;")?;
+        }
         Ok(Self(Mutex::new(db)))
     }
 }
@@ -83,6 +95,17 @@ pub fn start_turn(
     continue_draft: bool,
 ) -> Result<(i64, Vec<Message>)> {
     let tx = db.transaction()?;
+    let result = start_turn_in(&tx, id, question, continue_draft)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+pub fn start_turn_in(
+    tx: &Connection,
+    id: Option<i64>,
+    question: &str,
+    continue_draft: bool,
+) -> Result<(i64, Vec<Message>)> {
     let id = match id {
         Some(id) => id,
         None => {
@@ -120,7 +143,6 @@ pub fn start_turn(
         "INSERT INTO messages(conversation,role,body) VALUES(?,'user',?)",
         params![id, question],
     )?;
-    tx.commit()?;
     Ok((id, history))
 }
 

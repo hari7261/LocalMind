@@ -24,6 +24,7 @@ class GenerationArgs {
     lateinit var prompt: String
     lateinit var question: String
     var sections: Array<String> = emptyArray()
+    var initial: String = ""
     var words: Int = 0
     var threads: Int = 0
     var limit: Int = 0
@@ -119,7 +120,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
         }
         cancelled.set(false)
         setNativeCancelled(false)
-        synchronized(output) { output.reset() }
+        synchronized(output) { output.reset(); output.write(args.initial.toByteArray()) }
         stage = "preparing"
         executor.execute {
             val result = JSObject()
@@ -204,7 +205,8 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
         stage = "generating"
         val firstPrompt = request
         val target = args.words
-        var previous = ""
+        var previous = args.initial
+        if (previous.isNotEmpty()) request += previous.takeLast(1000).replace("<|", "< |")
         var assistantPrefix = firstPrompt
         var sectionStart = 0
         repeat(128) {

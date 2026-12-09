@@ -1,6 +1,10 @@
 name: Installed offline desktop verification
 on:
   workflow_dispatch:
+    inputs:
+      production_signing:
+        type: boolean
+        default: false
   push:
     branches:
       - 'validation/**'
@@ -16,6 +20,7 @@ permissions:
   contents: read
 jobs:
   installed:
+    environment: ${{ inputs.production_signing && 'release' || 'ci' }}
     runs-on: windows-latest
     timeout-minutes: 100
     steps:
@@ -28,7 +33,21 @@ jobs:
         working-directory: apps/desktop
       - name: Package verified offline model
         shell: pwsh
-        run: ./scripts/package-offline.ps1
+        env:
+          PRODUCTION: ${{ inputs.production_signing }}
+          PFX: ${{ inputs.production_signing && secrets.WINDOWS_SIGNING_PFX_BASE64 || '' }}
+          PFX_PASSWORD: ${{ inputs.production_signing && secrets.WINDOWS_SIGNING_PASSWORD || '' }}
+        run: |
+          if ($env:PRODUCTION -ne 'true') { ./scripts/package-offline.ps1; exit $LASTEXITCODE }
+          if (!$env:PFX) { throw 'Windows signing identity required' }
+          $path = Join-Path $env:RUNNER_TEMP localmind.pfx
+          try {
+            [IO.File]::WriteAllBytes($path,[Convert]::FromBase64String($env:PFX))
+            $cert = Import-PfxCertificate -FilePath $path -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force)
+            $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            $env:PATH = "$($tool.DirectoryName);$env:PATH"
+            ./scripts/package-offline.ps1 -CertificateThumbprint $cert.Thumbprint
+          } finally { Remove-Item $path -ErrorAction SilentlyContinue }
       - name: Real installed document and OCR fixtures
         shell: powershell
         run: ./scripts/test-document-fixtures.ps1 -Executable target/release/localmind-desktop.exe

@@ -3,10 +3,14 @@ name: LocalMind Android offline APK
 on:
   push:
     branches: ['feature/offline-android', 'validation/localmind-0.3']
-    paths: ['apps/android/**', 'scripts/android/**', '.github/workflows/android.yml']
+    paths: ['apps/android/**', 'scripts/android/**', 'shared/**', 'models/**', 'VERSION', 'scripts/check-version.py', '.github/workflows/android.yml']
   pull_request:
-    paths: ['apps/android/**', 'scripts/android/**', '.github/workflows/android.yml']
+    paths: ['apps/android/**', 'scripts/android/**', 'shared/**', 'models/**', 'VERSION', 'scripts/check-version.py', '.github/workflows/android.yml']
   workflow_dispatch:
+    inputs:
+      production_signing:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,11 +22,13 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-24.04
+    environment: ${{ inputs.production_signing && 'release' || 'ci' }}
     timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
+      - run: python3 scripts/check-version.py
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -54,11 +60,26 @@ jobs:
         run: scripts/android/prepare.sh arm64-v8a x86_64
       - name: Build release APKs
         env:
+          LOCALMIND_ANDROID_CODE: ${{ github.run_number }}
           LOCALMIND_EMULATOR_TEST: '1'
         working-directory: apps/android
         run: npm run tauri -- android build --ci --apk --split-per-abi --target aarch64 x86_64
+      - name: Load production signing identity
+        if: inputs.production_signing
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE"
+          umask 077
+          printf %s "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/production.jks"
       - name: Sign and validate APKs
         shell: bash
+        env:
+          PRODUCTION: ${{ inputs.production_signing }}
+          STORE_PASS: ${{ inputs.production_signing && secrets.ANDROID_STORE_PASSWORD || '' }}
+          KEY_PASS: ${{ inputs.production_signing && secrets.ANDROID_KEY_PASSWORD || '' }}
+          KEY_ALIAS: ${{ inputs.production_signing && secrets.ANDROID_KEY_ALIAS || '' }}
         run: |
           mkdir -p target/android/artifact
           while IFS= read -r -d '' input; do
@@ -71,7 +92,13 @@ jobs:
             else
               continue
             fi
-            scripts/android/sign-apk.sh "$input" "$output" "$RUNNER_TEMP/localmind-dev.jks"
+            if [[ "$PRODUCTION" == true ]]; then
+              tools="$ANDROID_HOME/build-tools/36.0.0"
+              "$tools/zipalign" -f -P 16 4 "$input" "$RUNNER_TEMP/aligned.apk"
+              "$tools/apksigner" sign --ks "$RUNNER_TEMP/production.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out "$output" "$RUNNER_TEMP/aligned.apk"
+            else
+              scripts/android/sign-apk.sh "$input" "$output" "$RUNNER_TEMP/localmind-dev.jks"
+            fi
             scripts/android/verify-apk.sh "$output" "$abi"
           done < <(find apps/android/src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' -print0)
           test -f target/android/artifact/LocalMind-arm64-v8a.apk

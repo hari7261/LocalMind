@@ -2,9 +2,9 @@ use crate::{
     documents::{extract, MAX_INPUT},
     store::{self, Conversation, Document, Message, Passage, Store},
 };
-use std::io::Read;
-use rusqlite::Connection;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     MutexGuard,
@@ -15,12 +15,13 @@ struct Native(PluginHandle<Wry>);
 #[derive(Default)]
 struct Generation(AtomicBool);
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct GenerateRequest {
     prompt: String,
     sections: Vec<String>,
     question: String,
     words: usize,
+    initial: String,
     threads: u32,
     limit: u32,
 }
@@ -128,21 +129,35 @@ async fn import_document(app: AppHandle) -> Result<Option<i64>> {
     else {
         return Ok(None);
     };
-    if !staged.starts_with("localmind-import-") || !staged.ends_with(".part")
-        || !staged.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
+    if !staged.starts_with("localmind-import-")
+        || !staged.ends_with(".part")
+        || !staged
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+    {
         return Err("Invalid staged document".into());
     }
-    let path = app.path().app_cache_dir().map_err(|e| e.to_string())?.join(staged);
+    let path = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join(staged);
     tauri::async_runtime::spawn_blocking(move || {
         let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
         // Unlink before parsing. The open file remains readable on Android and
         // an extraction error or process interruption cannot retain the import.
         std::fs::remove_file(path).map_err(|e| e.to_string())?;
-        if name.len() > 200 || name.chars().any(|c| c.is_control() || c == '/' || c == '\\') {
+        if name.len() > 200
+            || name
+                .chars()
+                .any(|c| c.is_control() || c == '/' || c == '\\')
+        {
             return Err("Invalid document name".into());
         }
         let mut bytes = Vec::new();
-        file.take((MAX_INPUT + 1) as u64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        file.take((MAX_INPUT + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
         let extension = name
             .rsplit_once('.')
             .map(|(_, ext)| ext.to_ascii_lowercase())
@@ -189,79 +204,144 @@ async fn ask(
         .map_err(|_| "LocalMind is already generating")?;
     let _guard = TurnGuard(&generation.0);
     let store = app.state::<Store>();
-    let (id, earlier, passages) = {
+    let (id, request, citations) = {
         let mut connection = db(&store)?;
-        let sources = if let Some(document) = document {
-            let passages = if summarize || crate::intent::whole_document_request(question) {
-                sql(store::ordered_sections(&connection, document, -1))?
-            } else {
-                sql(store::passages(&connection, Some(document), question))?
-            };
-            if passages.is_empty() {
-                return Err("No matching passages. Try another question or choose Summary.".into());
-            }
-            passages
+        let tx = sql(connection.transaction())?;
+        let draft = if let Some(id) = id {
+            sql(tx
+                .query_row(
+                    "SELECT request,citations,body FROM draft_jobs WHERE conversation=?",
+                    [id],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                        ))
+                    },
+                )
+                .optional())?
         } else {
-            Vec::new()
+            None
         };
-        let (id, earlier) = sql(store::start_turn(
-            &mut connection,
-            id,
-            question,
-            continue_draft,
-        ))?;
-        (id, earlier, sources)
-    };
-    let whole =
-        document.is_some() && (summarize || crate::intent::whole_document_request(question));
-    let sections = if whole && passages.len() > 3 {
-        passages.chunks(2).map(store::context).collect()
-    } else {
-        Vec::new()
-    };
-    let sources = if sections.is_empty() {
-        store::context(&passages)
-    } else {
-        String::new()
-    };
-    let prompt = crate::prompt::chat_prompt(&earlier, question, &sources);
-    let generated: Generated = app
-        .state::<Native>()
-        .0
-        .run_mobile_plugin_async(
-            "generate",
-            GenerateRequest {
-                prompt,
+        let prepared = if let (Some(id), Some((json, citations, body))) = (id, draft) {
+            if !continue_draft {
+                return Err("Open the interrupted conversation to resume its draft.".into());
+            }
+            let mut request: GenerateRequest =
+                serde_json::from_str(&json).map_err(|e| e.to_string())?;
+            request.initial = body;
+            (id, request, citations)
+        } else {
+            if continue_draft {
+                return Err("There is no interrupted draft".into());
+            }
+            let whole = document.is_some()
+                && (summarize || crate::intent::whole_document_request(question));
+            let passages = match document {
+                Some(doc) if whole => sql(store::ordered_sections(&tx, doc, -1))?,
+                Some(doc) => sql(store::passages(&tx, Some(doc), question))?,
+                None => Vec::new(),
+            };
+            if document.is_some() && passages.is_empty() {
+                return Err("No supporting passage found in the selected document.".into());
+            }
+            let (id, earlier) = sql(store::start_turn_in(&tx, id, question, false))?;
+            sql(tx.execute(
+                "UPDATE conversations SET document=? WHERE id=?",
+                params![document, id],
+            ))?;
+            let sections: Vec<String> = if whole && passages.len() > 3 {
+                passages.chunks(2).map(store::context).collect()
+            } else {
+                vec![]
+            };
+            let sources = if sections.is_empty() {
+                store::context(&passages)
+            } else {
+                String::new()
+            };
+            let request = GenerateRequest {
+                prompt: crate::prompt::chat_prompt(&earlier, question, &sources),
                 sections,
-                question: question.to_string(),
+                question: question.to_owned(),
                 words: crate::intent::requested_words(question).min(100_000),
                 threads,
                 limit,
-            },
-        )
-        .await
-        .map_err(|err| err.to_string())?;
-
-    if !generated.text.trim().is_empty() {
-        let mut body = generated.text;
-        if !passages.is_empty() {
-            let names = store::citations(&passages);
-            body.push_str(&format!("\n\nRetrieved excerpts\n{names}"));
+                initial: String::new(),
+            };
+            let citations = store::citations(&passages);
+            let json = serde_json::to_string(&request).map_err(|e| e.to_string())?;
+            sql(store::save_answer(&tx, id, "[Draft in progress]"))?;
+            sql(tx.execute(
+                "INSERT INTO draft_jobs(conversation,message,request,citations) VALUES(?,?,?,?)",
+                params![id, tx.last_insert_rowid(), json, citations],
+            ))?;
+            (id, request, citations)
+        };
+        sql(tx.commit())?;
+        prepared
+    };
+    let native = app.state::<Native>();
+    let mut saved = request.initial.clone();
+    let mut generation = Box::pin(
+        native
+            .0
+            .run_mobile_plugin_async::<Generated>("generate", request),
+    );
+    let generated = loop {
+        match tokio::time::timeout(std::time::Duration::from_secs(2), generation.as_mut()).await {
+            Ok(result) => break result.map_err(|e| e.to_string())?,
+            Err(_) => {
+                let progress: Progress = native
+                    .0
+                    .run_mobile_plugin_async("progress", ())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if progress.stage == "generating"
+                    && !progress.text.is_empty()
+                    && saved != progress.text
+                {
+                    let connection = db(&store)?;
+                    sql(connection.execute(
+                        "UPDATE draft_jobs SET body=? WHERE conversation=?",
+                        params![progress.text, id],
+                    ))?;
+                    saved = progress.text;
+                }
+            }
         }
-        if generated.hit_limit {
-            body.push_str("\n\n[Draft incomplete: generation stopped making progress or reached its resource budget.]");
-        }
-        if generated.stopped {
-            body.push_str("\n\n[Generation stopped]");
-        }
-        let connection = db(&store)?;
-        sql(store::save_answer(&connection, id, &body))?;
+    };
+    let mut body = generated.text;
+    if generated.stopped {
+        body.push_str("\n\n[Generation stopped]");
+    }
+    if generated.hit_limit {
+        body.push_str("\n\n[Draft incomplete: model stopped making progress or exhausted its resource budget.]");
+    }
+    if !citations.is_empty() {
+        body.push_str(&format!("\n\nRetrieved excerpts\n{citations}"));
+    }
+    {
+        let mut connection = db(&store)?;
+        let tx = sql(connection.transaction())?;
+        sql(tx.execute("UPDATE messages SET body=? WHERE id=(SELECT message FROM draft_jobs WHERE conversation=?)",params![body,id]))?;
+        sql(tx.execute("DELETE FROM draft_jobs WHERE conversation=?", [id]))?;
+        sql(tx.commit())?;
     }
     Ok(Turn {
         id,
         stopped: generated.stopped,
         hit_limit: generated.hit_limit,
     })
+}
+
+#[tauri::command]
+fn conversation_state(store: State<'_, Store>, id: i64) -> Result<serde_json::Value> {
+    let connection = db(&store)?;
+    sql(connection.query_row("SELECT c.document,j.body FROM conversations c LEFT JOIN draft_jobs j ON j.conversation=c.id WHERE c.id=?",[id],|r| {
+        Ok(serde_json::json!({"document":r.get::<_,Option<i64>>(0)?,"draft":r.get::<_,Option<String>>(1)?}))
+    }))
 }
 
 #[tauri::command]
@@ -344,6 +424,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             chats,
             history,
+            conversation_state,
             remove_chat,
             library,
             preview,

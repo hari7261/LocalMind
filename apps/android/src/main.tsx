@@ -99,8 +99,16 @@ function App() {
       follow.current = true;
       setMessages(history);
       setChat(id);
-      setDocument(null);
+      const state = await invoke<{document:number|null;draft:string|null}>("conversation_state",{id});
+      setDocument(docs.find(item=>item.id===state.document) ?? null);
       setPage("Chat");
+      if (state.draft !== null) {
+        setRunning(true); setPartial(state.draft); setStage("generating");
+        try {
+          await invoke("ask",{id,question:"Resume saved draft",document:state.document,summarize:false,continueDraft:true,threads,limit});
+          setMessages(await invoke<Message[]>("history",{id}));
+        } finally {setRunning(false);setStopping(false);setPartial("");}
+      }
     } catch (reason) {
       report(reason);
     }
