@@ -205,6 +205,8 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
         val firstPrompt = request
         val target = args.words
         var previous = ""
+        var assistantPrefix = firstPrompt
+        var sectionStart = 0
         repeat(128) {
             if (cancelled.get()) return 1
             val end = runModel(model.absolutePath, request.toByteArray(), args.threads, args.limit)
@@ -217,11 +219,13 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
             previous = draft
             if (end == 0) {
                 publish("\n\n".toByteArray())
-                request = prompt("Continue the requested work with the next section. Aim for ${target - words} more words. End when finished.",
+                request = prompt("Continue this draft in the same voice. Add approximately ${target - words} words, then finish the requested work. Return only new text.",
                     args.question + "\nDraft ending:\n" + draft.takeLast(1000))
+                assistantPrefix = request
+                sectionStart = text().length
             } else {
                 // Keep the assistant turn open across internal decoding slices.
-                request = firstPrompt + draft.takeLast(1000).replace("<|", "< |")
+                request = assistantPrefix + draft.substring(sectionStart).takeLast(1000).replace("<|", "< |")
             }
         }
         return 2

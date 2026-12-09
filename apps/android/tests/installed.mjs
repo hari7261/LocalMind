@@ -44,8 +44,8 @@ async function ask(page, question) {
   await button(page, "Send").click();
 }
 
-async function answer(page) {
-  await button(page, "Send").waitFor({ timeout: 270_000 });
+async function answer(page, timeout = 270_000) {
+  await button(page, "Send").waitFor({ timeout });
   const error = await page.getByRole("alert").allTextContents();
   assert.deepEqual(error, [], "LocalMind reported an inference error");
   return page.locator(".messages article.assistant").last().innerText();
@@ -110,7 +110,8 @@ try {
   const replies = page.locator(".messages article.assistant");
   const before = await replies.count();
   await ask(page, "Write a 90 word letter thanking a colleague for their help.");
-  const letter = await answer(page);
+  const letter = await answer(page, 720_000);
+  assert.doesNotMatch(letter, /Draft incomplete|Generation stopped/);
   assert.ok(letter.trim().split(/\s+/).length >= 90, "Letter ended early");
   assert.equal(await replies.count(), before + 1);
   assert.equal(await button(page, "Continue writing").count(), 0);

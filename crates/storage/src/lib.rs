@@ -47,7 +47,7 @@ impl Store {
                 tx.execute_batch(include_str!("../../../migrations/001_initial.sql"))?;
                 
             }
-            1 | 2 | 3 | 4 | 5 | 6 => {}
+            1..=7 => {}
             _ => return Err(Error::FutureSchema),
         }
         if version < 2 {
@@ -69,6 +69,10 @@ impl Store {
         if version < 6 {
             tx.execute_batch(include_str!("../../../migrations/006_graph.sql"))?;
             tx.pragma_update(None,"user_version",6)?;
+        }
+        if version < 7 {
+            tx.execute_batch(include_str!("../../../migrations/007_long_replies.sql"))?;
+            tx.pragma_update(None, "user_version", 7)?;
         }
         tx.commit()?;
         Ok(Self(conn))
