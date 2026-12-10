@@ -203,6 +203,10 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
             if (cancelled.get()) return 1
             request = prompt("Summarize the whole document from the following ordered notes.", notes)
         }
+        if (args.creative && args.words > 0 && args.sections.isEmpty()) {
+            val paragraphs = ((args.words + 49) / 50).coerceAtLeast(2)
+            request = prompt("Write the requested work directly. Develop it across $paragraphs substantive paragraphs, each with a distinct concrete detail. Write at least ${args.words} words before the closing. Omit commentary about the word count.", args.question)
+        }
         stage = "generating"
         val firstPrompt = request
         val target = args.words
@@ -222,7 +226,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
             previous = draft
             if (end == 0) {
                 publish("\n\n".toByteArray())
-                request = prompt("Continue this draft in the same voice. Add approximately ${target - words} words, then finish the requested work. Return only new text.",
+                request = prompt("Write a new body paragraph developing a specific example or consequence absent from the draft. Aim for ${target - words} additional words. Output the paragraph alone without a greeting, signature, or restatement.",
                     args.question + "\nDraft ending:\n" + draft.takeLast(1000))
                 assistantPrefix = request
                 sectionStart = text().length
