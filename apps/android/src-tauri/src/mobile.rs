@@ -318,6 +318,20 @@ async fn ask(
                 "UPDATE conversations SET document=? WHERE id=?",
                 params![document, id],
             ))?;
+            let exact = match document {
+                None => crate::intent::state_code_answer(question),
+                Some(_) if !whole => crate::intent::exact_field(question, passages.iter().map(|p| p.text.as_str())),
+                _ => None,
+            };
+            if let Some(mut answer) = exact {
+                if !passages.is_empty() {
+                    answer.push_str(&format!("\n\nRetrieved excerpts\n{}", store::citations(&passages)));
+                }
+                sql(store::save_answer(&tx, id, &answer))?;
+                sql(tx.execute("UPDATE messages SET source_document=? WHERE id=?", params![document,tx.last_insert_rowid()]))?;
+                sql(tx.commit())?;
+                return Ok(Turn { id, stopped: false, hit_limit: false });
+            }
             let sections: Vec<String> = if whole && passages.len() > 3 {
                 passages.chunks(2).map(store::context).collect()
             } else {

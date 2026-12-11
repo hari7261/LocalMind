@@ -27,7 +27,7 @@ pub struct Document {
 pub struct Passage {
     name: String,
     section: i64,
-    text: String,
+    pub(crate) text: String,
 }
 
 impl Store {

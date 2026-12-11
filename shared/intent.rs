@@ -116,3 +116,30 @@ mod gst_tests {
         assert!(gst_reference("What is my GSTIN?").is_none());
     }
 }
+
+/// Resolve narrow lookup requests whose answer can be taken verbatim from a source.
+pub(crate) fn exact_field<'a>(question: &str, excerpts: impl Iterator<Item=&'a str>) -> Option<String> {
+    let lower = question.trim().trim_end_matches('?').to_lowercase();
+    let field = lower.strip_prefix("what is the ")?;
+    if !["code", "identifier", "number", "date"].iter().any(|suffix| field.split_whitespace().last() == Some(*suffix)) {
+        return None;
+    }
+    for excerpt in excerpts {
+        for line in excerpt.lines().flat_map(|line| line.split(". ")) {
+            let normalized = line.to_lowercase();
+            if normalized.contains(&format!("{field} is ")) || normalized.contains(&format!("{field}:")) {
+                return Some(line.trim().to_owned());
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn state_code_answer(question: &str) -> Option<String> {
+    let q = question.trim().trim_end_matches('?').to_ascii_lowercase();
+    let state = ["what is the gstin of ", "what is the gst state code for ", "gst state code of ", "gst code of "]
+        .iter().find_map(|prefix| q.strip_prefix(prefix))?;
+    let code = include_str!("gst-state-codes.tsv").lines().filter_map(|line| line.split_once('\t'))
+        .find(|(_, name)| *name == state)?.0;
+    Some(format!("The GST state code for {state} is **{code}**. A full GSTIN identifies a registered taxpayer."))
+}
