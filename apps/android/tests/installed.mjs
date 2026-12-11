@@ -172,6 +172,9 @@ try {
   assert.doesNotMatch(worked, /the user is asking|let me help them/i);
   const paragraphs = worked.split(/\n+/).map(p => p.replace(/^\s*\d+\.\s*/, "").trim()).filter(p => p.length > 60);
   assert.equal(new Set(paragraphs).size, paragraphs.length, "Repeated paragraph in worked example");
+  await button(page, "New chat").click();
+  await ask(page, "What is the GSTIN of Uttarakhand?");
+  assert.match(await answer(page), /\b05\b/);
 } finally {
   await device.close();
 }

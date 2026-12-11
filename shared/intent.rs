@@ -105,3 +105,14 @@ pub(crate) fn gst_reference(question: &str) -> Option<String> {
     if matches.is_empty() { return None; }
     Some(format!("GST e-Invoice Master Codes: {}. These are two-digit state codes. A full GSTIN identifies a registered taxpayer and cannot be determined from a state alone.", matches.join(", ")))
 }
+
+#[cfg(test)]
+mod gst_tests {
+    use super::*;
+    #[test]
+    fn preserves_two_digit_codes_and_question_scope() {
+        assert!(gst_reference("What is the GSTIN of Uttarakhand?").unwrap().contains("uttarakhand: 05"));
+        assert!(gst_reference("Tell a story about Uttarakhand").is_none());
+        assert!(gst_reference("What is my GSTIN?").is_none());
+    }
+}
