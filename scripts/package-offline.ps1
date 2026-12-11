@@ -4,25 +4,17 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Native = Join-Path $Root 'apps/desktop/src-tauri/native'
 $Fixture = Join-Path $Root 'target/test-models'
 New-Item -ItemType Directory -Force -Path $Fixture | Out-Null
-$Model = Join-Path $Fixture 'Qwen3-0.6B-Q8_0.gguf'
-$Expected = '9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031'
+$Model = Join-Path $Fixture 'gemma-3-1b-it-Q4_K_M.gguf'
+$Expected = '8ccc5cd1f1b3602548715ae25a66ed73fd5dc68a210412eea643eb20eb75a135'
 if (!(Test-Path $Model)) {
- curl.exe --fail --location --retry 2 --max-time 600 --output $Model https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf
+ curl.exe --fail --location --retry 2 --max-time 600 --output $Model https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/f9c28bcd85737ffc5aef028638d3341d49869c27/gemma-3-1b-it-Q4_K_M.gguf
  if ($LASTEXITCODE -ne 0) { throw 'Model download failed' }
 }
 if ((Get-FileHash $Model -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Expected) { throw 'Model digest mismatch' }
 & (Join-Path $PSScriptRoot 'build-engine.ps1')
-Copy-Item $Model (Join-Path $Native 'Qwen3-0.6B-Q8_0.gguf') -Force
-curl.exe --fail --location --retry 2 --output (Join-Path $Native 'Qwen3-LICENSE.txt') https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/LICENSE
-if ($LASTEXITCODE -ne 0) { throw 'Model license download failed; do not redistribute' }
-if (!(Select-String -Path (Join-Path $Native 'Qwen3-LICENSE.txt') -Pattern 'Apache License' -Quiet)) { throw 'Unexpected model license' }
-@"
-Qwen3-0.6B-GGUF, Qwen team
-Source: https://huggingface.co/Qwen/Qwen3-0.6B-GGUF
-File: Qwen3-0.6B-Q8_0.gguf
-SHA256: $Expected
-Distributed without modification; see Qwen3-LICENSE.txt.
-"@ | Set-Content -Encoding utf8 (Join-Path $Native 'Qwen3-NOTICE.txt')
+Copy-Item $Model (Join-Path $Native 'gemma-3-1b-it-Q4_K_M.gguf') -Force
+Copy-Item (Join-Path $Root 'apps/android/model/Gemma-LICENSE.txt') $Native -Force
+Copy-Item (Join-Path $Root 'apps/android/model/NOTICE.txt') (Join-Path $Native 'Gemma-NOTICE.txt') -Force
 $Embedding = Join-Path $Fixture 'bge-small-en-v1.5-q8_0.gguf'
 $EmbeddingHash = 'f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804'
 if (!(Test-Path $Embedding)) {

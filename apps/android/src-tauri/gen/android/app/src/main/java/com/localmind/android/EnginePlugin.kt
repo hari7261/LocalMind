@@ -32,19 +32,12 @@ class GenerationArgs {
 }
 
 @InvokeArg
-class PackArgs {
-    lateinit var id: String
-    lateinit var action: String
-}
-
-@InvokeArg
 class ShareArgs {
     lateinit var text: String
 }
 
 @TauriPlugin
 class EnginePlugin(private val activity: Activity) : Plugin(activity) {
-    private val packs = ModelPacks(activity)
     private val executor = Executors.newSingleThreadExecutor()
     private val documentIo = Executors.newSingleThreadExecutor()
     private val pickingDocument = AtomicBoolean(false)
@@ -57,46 +50,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     private external fun nativeRun(path: String, prompt: ByteArray, threads: Int, limit: Int, creative: Boolean): Int
 
     private fun runModel(path: String, prompt: ByteArray, threads: Int, limit: Int, creative: Boolean = false): Int {
-        val formatted = if (File(path).name == MODEL) prompt else
-            prompt.toString(Charsets.UTF_8).replace("<|im_start|>assistant\n<think>\n\n</think>\n\n", "<|im_start|>assistant\n").toByteArray()
-        return nativeRun(path, formatted, threads, limit, creative)
-    }
-
-    @Command
-    fun catalog(invoke: Invoke) {
-        invoke.resolve(JSObject().apply { put("packs", packs.inventory()) })
-    }
-
-    @Command
-    fun managePack(invoke: Invoke) {
-        val args = invoke.parseArgs(PackArgs::class.java)
-        if (!busy.compareAndSet(false, true)) {
-            invoke.reject("The model engine is busy")
-            return
-        }
-        executor.execute {
-            try {
-                when (args.action) {
-                    "remove" -> packs.remove(args.id)
-                    "bundled" -> packs.select("")
-                    "install" -> {
-                        val model = packs.install(args.id)
-                        setNativeCancelled(false)
-                        scratch = ByteArrayOutputStream()
-                        val end = runModel(model.absolutePath, prompt("Answer with the numeral only.", "What is two plus two?").toByteArray(), 2, 32)
-                        check(end != 1 && Regex("""\b4\b""").containsMatchIn(scratch!!.toString("UTF-8"))) { "Model trial failed. Previous selection retained." }
-                        packs.select(args.id)
-                    }
-                    else -> error("Unknown model action")
-                }
-                invoke.resolve(JSObject())
-            } catch (e: Exception) {
-                invoke.reject(e.message ?: "Model operation failed")
-            } finally {
-                scratch = null
-                busy.set(false)
-            }
-        }
+        return nativeRun(path, prompt, threads, limit, creative)
     }
 
     private external fun setNativeCancelled(value: Boolean)
@@ -127,7 +81,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
             val result = JSObject()
             var error: String? = null
             try {
-                val model = packs.selected() ?: prepareModel()
+                val model = prepareModel()
                 if (model == null || cancelled.get()) {
                     result.put("stopped", true)
                     result.put("hit_limit", false)
@@ -361,7 +315,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
         val staging = File(dir, "$MODEL.partial")
         staging.delete()
         if (dir.usableSpace < MODEL_BYTES + 32 * 1024 * 1024) {
-            error("About 357 MB of free storage is needed to prepare the model")
+            error("About 840 MB of free storage is needed to prepare the model")
         }
         val digest = MessageDigest.getInstance("SHA-256")
         try {
@@ -390,9 +344,9 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     companion object {
-        private const val MODEL = "Qwen3-0.6B-Q3_K_S.gguf"
-        private const val MODEL_BYTES = 323075776L
-        private const val MODEL_SHA256 = "1d61e10a443e3e335a979eecde30bab6c2489a1e876632e22e0695178d368b67"
+        private const val MODEL = "gemma-3-1b-it-Q4_K_M.gguf"
+        private const val MODEL_BYTES = 806058240L
+        private const val MODEL_SHA256 = "8ccc5cd1f1b3602548715ae25a66ed73fd5dc68a210412eea643eb20eb75a135"
         init {
             System.loadLibrary("localmind_engine")
         }

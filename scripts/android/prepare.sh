@@ -25,12 +25,12 @@ if [[ "$(git -C "$llama" rev-parse HEAD)" != "$revision" ]] ||
   exit 1
 fi
 
-model_name=Qwen3-0.6B-Q3_K_S.gguf
-model_sha=1d61e10a443e3e335a979eecde30bab6c2489a1e876632e22e0695178d368b67
+model_name=gemma-3-1b-it-Q4_K_M.gguf
+model_sha=8ccc5cd1f1b3602548715ae25a66ed73fd5dc68a210412eea643eb20eb75a135
 model="${LOCALMIND_ANDROID_MODEL:-$work/$model_name}"
 valid_model() { printf '%s  %s\n' "$model_sha" "$1" | sha256sum --status --check; }
 if [[ ! -f "$model" ]]; then
-  url=https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b
+  url=https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/f9c28bcd85737ffc5aef028638d3341d49869c27
   curl --fail --location --retry 3 --silent --show-error "$url/$model_name?download=true" -o "$model.partial"
   valid_model "$model.partial"
   mv "$model.partial" "$model"
@@ -44,9 +44,9 @@ rm -f "$assets/Qwen3-0.6B-Q4_K_M.gguf"
 staging="$assets/.model.partial"
 gzip -n -6 -c "$model" > "$staging"
 mv -f "$staging" "$assets/$model_name.ggz"
-cp "$root/models/catalog.json" "$assets/"
+rm -f "$assets/Qwen3-0.6B-Q3_K_S.gguf.ggz" "$assets/catalog.json"
 cp "$llama/LICENSE" "$assets/llama.cpp-LICENSE.txt"
-cp "$android/model/Qwen3-LICENSE.txt" "$android/model/NOTICE.txt" "$assets/"
+cp "$android/model/Gemma-LICENSE.txt" "$android/model/NOTICE.txt" "$assets/"
 
 if [[ $# == 0 ]]; then set -- arm64-v8a; fi
 for abi in "$@"; do

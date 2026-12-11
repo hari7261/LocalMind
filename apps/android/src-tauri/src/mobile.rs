@@ -438,27 +438,6 @@ async fn stop(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command]
-async fn catalog(app: AppHandle) -> Result<serde_json::Value> {
-    app.state::<Native>()
-        .0
-        .run_mobile_plugin_async("catalog", ())
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn manage_pack(app: AppHandle, id: String, action: String) -> Result<serde_json::Value> {
-    app.state::<Native>()
-        .0
-        .run_mobile_plugin_async(
-            "managePack",
-            serde_json::json!({ "id": id, "action": action }),
-        )
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 async fn share_chat(app: AppHandle, id: i64) -> Result<()> {
     let transcript = {
         let store = app.state::<Store>();
@@ -509,8 +488,6 @@ pub fn run() {
             progress,
             stop,
             share_chat,
-            catalog,
-            manage_pack,
         ])
         .run(tauri::generate_context!())
         .expect("LocalMind Android failed to start");

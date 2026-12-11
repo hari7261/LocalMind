@@ -22,14 +22,14 @@ with ZipFile(apk) as archive:
     for expected in ("liblocalmind_android.so", "liblocalmind_engine.so"):
         if f"lib/{abi}/{expected}" not in native:
             raise SystemExit(f"Missing native dependency: {expected}")
-    name = "assets/models/Qwen3-0.6B-Q3_K_S.gguf.ggz"
+    name = "assets/models/gemma-3-1b-it-Q4_K_M.gguf.ggz"
     info = archive.getinfo(name)
     models = [entry for entry in archive.namelist() if entry.endswith((".gguf", ".ggz"))]
-    if models != [name] or info.compress_type != ZIP_STORED or info.file_size >= 323075776:
+    if models != [name] or info.compress_type != ZIP_STORED or info.file_size >= 806058240:
         raise SystemExit("Incorrect model asset size or compression")
     with archive.open(info) as packed, gzip.GzipFile(fileobj=packed) as model:
-        if hashlib.file_digest(model, "sha256").hexdigest() != "1d61e10a443e3e335a979eecde30bab6c2489a1e876632e22e0695178d368b67":
+        if hashlib.file_digest(model, "sha256").hexdigest() != "8ccc5cd1f1b3602548715ae25a66ed73fd5dc68a210412eea643eb20eb75a135":
             raise SystemExit("APK model hash mismatch")
-    for name in ("Qwen3-LICENSE.txt", "llama.cpp-LICENSE.txt", "NOTICE.txt"):
+    for name in ("Gemma-LICENSE.txt", "llama.cpp-LICENSE.txt", "NOTICE.txt"):
         archive.getinfo(f"assets/models/{name}")
 PY

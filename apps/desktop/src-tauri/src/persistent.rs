@@ -31,7 +31,7 @@ fn verify(model:&Model)->Result<(),String>{
 }
 pub fn binary(app:&AppHandle)->Result<PathBuf,String>{Ok(app.path().resource_dir().map_err(|e|e.to_string())?.join("native").join("localmind-worker.exe"))}
 impl Worker{
- fn start(binary:&Path,model:&Model,flag:&AtomicBool)->Result<Self,String>{Self::start_mode(binary,model,flag,false)}
+ fn start(binary:&Path,model:&Model,flag:&AtomicBool)->Result<Self,String>{if model.sha256 != crate::runtime::BUNDLED_SHA { return Err("Select the included Gemma 3 chat model".into()); } Self::start_mode(binary,model,flag,false)}
  fn start_mode(binary:&Path,model:&Model,flag:&AtomicBool,embedding:bool)->Result<Self,String>{
   let model_lock=lock_model(Path::new(&model.path))?;verify(model)?;
   let threads=std::thread::available_parallelism().map(|n|n.get().saturating_sub(1).clamp(1,4)).unwrap_or(1).to_string();

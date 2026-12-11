@@ -156,6 +156,22 @@ try {
   await button(arithmetic, "Delete chat").click();
   await arithmetic.waitFor({ state: "hidden" });
   console.log("Restart persistence, sharing and deletion passed");
+
+  await button(page, "Chat").click();
+  await button(page, "New chat").click();
+  await ask(page, "Write some good story about a lighthouse keeper.");
+  const story = await answer(page);
+  assert.match(story, /lighthouse|keeper/i);
+  assert.doesNotMatch(story, /(?:story|writing) prompts|here are (?:some|five) ideas/i);
+  await button(page, "New chat").click();
+  await ask(page, "Make a regression math question with a small numerical dataset.");
+  const exercise = await answer(page);
+  assert.ok(new Set(exercise.match(/\b\d+(?:\.\d+)?\b/g)).size >= 3, "Exercise lacks numerical data");
+  await ask(page, "How? Give me a worked example using those numbers.");
+  const worked = await answer(page);
+  assert.doesNotMatch(worked, /the user is asking|let me help them/i);
+  const paragraphs = worked.split(/\n+/).map(p => p.replace(/^\s*\d+\.\s*/, "").trim()).filter(p => p.length > 60);
+  assert.equal(new Set(paragraphs).size, paragraphs.length, "Repeated paragraph in worked example");
 } finally {
   await device.close();
 }

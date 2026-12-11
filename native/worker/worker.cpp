@@ -1,3 +1,4 @@
+#include "../../shared/gemma_prompt.h"
 // Private binary protocol over inherited pipes. No sockets, shell, or file tools.
 #include "llama.h"
 #include <algorithm>
@@ -26,7 +27,8 @@ bool emit(uint8_t kind,const char* data,size_t n){
  return std::fwrite(hdr,1,5,stdout)==5&&(n==0||std::fwrite(data,1,n,stdout)==n)&&std::fflush(stdout)==0;
 }
 bool error(const std::string& s){return emit(3,s.data(),s.size());}
-bool generate(llama_model* model,const std::string& prompt,int threads){
+bool generate(llama_model* model,const std::string& input_prompt,int threads){
+ const auto prompt = gemma_prompt(input_prompt);
  const llama_vocab* vocab=llama_model_get_vocab(model);
  int32_t count=-llama_tokenize(vocab,prompt.data(),static_cast<int32_t>(prompt.size()),nullptr,0,true,true);
  if(count<=0||uint32_t(count)+MAX_NEW>=CTX)return error("Prompt exceeds model context budget");
@@ -53,6 +55,7 @@ bool generate(llama_model* model,const std::string& prompt,int threads){
  auto sp=llama_sampler_chain_default_params();
  std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(sp),llama_sampler_free);
  if(!sampler)return error("Cannot allocate sampler");
+ llama_sampler_chain_add(sampler.get(),llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128,1.12f,0.0f,0.0f));
  if(prompt.find("User-selected task: Creative writing.")!=std::string::npos){
   llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_k(40));
   llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_p(0.85f,1));

@@ -1,7 +1,2 @@
-LocalMind bundles Qwen3-0.6B, copyright Qwen contributors, licensed under Apache License 2.0.
-Quantized GGUF distributed by Unsloth. LocalMind does not modify the downloaded binary.
-Base model: https://huggingface.co/Qwen/Qwen3-0.6B
-Pinned distribution: https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/tree/50968a4468ef4233ed78cd7c3de230dd1d61a56b
-
-Native inference uses llama.cpp, distributed under the MIT license.
-Pinned source: https://github.com/ggml-org/llama.cpp/tree/fac2b1567e5ad734819fb2d30287d7e64721255d
+Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms
+Gemma 3 1B IT from Google. Quantized distribution: https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/f9c28bcd85737ffc5aef028638d3341d49869c27/gemma-3-1b-it-Q4_K_M.gguf
