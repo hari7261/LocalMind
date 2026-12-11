@@ -177,7 +177,7 @@ fn summarize_sections(app:&AppHandle,model:&Model,sources:&[Source],flag:&Atomic
    let model=s.model(model_id)?;let history=s.messages(id)?.into_iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().map(|m|format!("{}: {}",m.role,m.content.chars().take(300).collect::<String>())).collect::<Vec<_>>().join("\n");
    let sources=if let Some(doc)=document_id {if whole{s.document_sections(doc)?}else{s.search_document(doc,&content)?}}else if let Some(found)=semantic_sources{found}else if use_knowledge{s.search_documents(&content)?}else{vec![]};s.append_user_message(id,&content)?;Ok((model,history,sources))
   })?;
-  let exact=if !use_knowledge && document_id.is_none() {crate::intent::state_code_answer(&content)}
+  let exact=if !use_knowledge && document_id.is_none() {crate::intent::state_code_answer(&content).or_else(|| crate::intent::linear_prediction(&content))}
       else if !whole {crate::intent::exact_field(&content,sources.iter().map(|s|s.excerpt.as_str()))} else {None};
   if let Some(answer)=exact {return with_store(app.state::<AppStore>(),|s|s.save_reply(id,&answer,&sources))}
   let _=app.emit("inference-status","Generating locally");

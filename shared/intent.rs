@@ -159,3 +159,35 @@ mod field_tests {
         assert_eq!(exact_field("Summarize this", [excerpt].iter().copied()), None);
     }
 }
+
+/// Handle simple least-squares prediction questions with explicit x and y series.
+pub(crate) fn linear_prediction(question: &str) -> Option<String> {
+    let q = question.to_ascii_lowercase().replace(' ', "");
+    if !q.contains("predict") || !(q.contains("line") || q.contains("regression")) { return None; }
+    fn series(s: &str) -> Option<Vec<f64>> {
+        let numbers = s.trim_start_matches('[').trim_start_matches('(')
+            .split(|c: char| !(c.is_ascii_digit() || matches!(c, ',' | '.' | '-' | '+'))).next()?;
+        numbers.trim_end_matches([',','.']).split(',').map(|n| n.parse::<f64>().ok()).collect()
+    }
+    let (_, x_part) = q.split_once("x=")?;
+    let (_, y_part) = x_part.split_once("y=")?;
+    let (_, at_part) = y_part.split_once("x=")?;
+    let x = series(x_part)?;
+    let y = series(y_part)?;
+    let at = series(at_part)?;
+    if at.len()!=1 || x.len()<2 || x.len()!=y.len() { return None; }
+    let n=x.len() as f64;
+    let mx=x.iter().sum::<f64>()/n;
+    let my=y.iter().sum::<f64>()/n;
+    let slope=x.iter().zip(&y).map(|(x,y)|(x-mx)*(y-my)).sum::<f64>() / x.iter().map(|x|(x-mx).powi(2)).sum::<f64>();
+    let intercept=my-slope*mx;
+    let prediction=intercept+slope*at[0];
+    if !prediction.is_finite() { return None; }
+    Some(format!("Using the {} supplied pairs, the least-squares slope is {slope:.4} and the intercept is {intercept:.4}. At x = {}, the predicted y is **{prediction:.4}**.",x.len(),at[0]))
+}
+
+#[test]
+fn fits_the_supplied_pairs() {
+    assert!(linear_prediction("For x=1,2,3 and y=5,7,9, fit the line and predict y for x=4.").unwrap().contains("11.0000"));
+    assert!(linear_prediction("Fit line x=1,1 and y=2,3, predict y for x=4").is_none());
+}

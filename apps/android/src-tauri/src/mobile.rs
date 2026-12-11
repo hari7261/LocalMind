@@ -319,7 +319,7 @@ async fn ask(
                 params![document, id],
             ))?;
             let exact = match document {
-                None => crate::intent::state_code_answer(question),
+                None => crate::intent::state_code_answer(question).or_else(|| crate::intent::linear_prediction(question)),
                 Some(_) if !whole => crate::intent::exact_field(question, passages.iter().map(|p| p.text.as_str())),
                 _ => None,
             };
