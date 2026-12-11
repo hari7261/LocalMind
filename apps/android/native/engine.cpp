@@ -124,6 +124,7 @@ GenerationEnd generate(Run &run, const char *path, const std::string &input_prom
     if (!batch || !sampler) {
         throw std::runtime_error("Unable to initialize text generation");
     }
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_dry(vocab, 0.8f, 1.75f, 5, 256, nullptr, 0));
     llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128, 1.12f, 0.0f, 0.0f));
     if (creative) {
         llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(40));

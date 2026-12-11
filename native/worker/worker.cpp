@@ -55,7 +55,8 @@ bool generate(llama_model* model,const std::string& input_prompt,int threads){
  auto sp=llama_sampler_chain_default_params();
  std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(sp),llama_sampler_free);
  if(!sampler)return error("Cannot allocate sampler");
- llama_sampler_chain_add(sampler.get(),llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128,1.12f,0.0f,0.0f));
+ llama_sampler_chain_add(sampler.get(), llama_sampler_init_dry(vocab, 0.8f, 1.75f, 5, 256, nullptr, 0));
+    llama_sampler_chain_add(sampler.get(),llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128,1.12f,0.0f,0.0f));
  if(prompt.find("User-selected task: Creative writing.")!=std::string::npos){
   llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_k(40));
   llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_p(0.85f,1));

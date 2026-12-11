@@ -92,7 +92,11 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
  if bytes!=model.bytes||sha!=model.sha256{return Err("Model changed; remove and re-import it".into())}
  if flag.load(Ordering::SeqCst){return Err("Cancelled".into())}
  let mut temp=tempfile::NamedTempFile::new().map_err(|_|"Cannot create temporary prompt")?;
- temp.write_all(prompt_text.as_bytes()).map_err(|_|"Cannot write prompt")?;temp.flush().map_err(|_|"Cannot flush prompt")?;
+ let formatted=prompt_text.replace("<start_of_turn>", "< start_of_turn>").replace("<end_of_turn>", "< end_of_turn>")
+ .replace("<|im_start|>system\n", "<start_of_turn>user\n").replacen("<|im_end|>\n<|im_start|>user\n","\n\n",1)
+ .replace("<|im_start|>assistant\n","<start_of_turn>model\n").replace("<|im_start|>user\n","<start_of_turn>user\n")
+ .replace("<|im_end|>","<end_of_turn>").replace(" /no_think","");
+ temp.write_all(formatted.as_bytes()).map_err(|_|"Cannot write prompt")?;temp.flush().map_err(|_|"Cannot flush prompt")?;
  let threads=std::thread::available_parallelism().map(|n|n.get().saturating_sub(1).clamp(1,4)).unwrap_or(1).to_string();
  let mut cmd=Command::new(binary);
  cmd.args(["-m",&model.path,"-f"]).arg(temp.path()).args(["-c","4096","-n","384","-t",&threads,"-ngl","0","--no-conversation","--no-display-prompt","--temp","0.2","--no-warmup"]);
