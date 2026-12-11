@@ -92,3 +92,16 @@ mod tests {
         assert_eq!(requested_words("a 90-word letter"), 90);
     }
 }
+
+/// Offline state-code reference from https://einvoice1.gst.gov.in/Others/MasterCodes.
+pub(crate) fn gst_reference(question: &str) -> Option<String> {
+    let text = question.to_lowercase();
+    if !text.contains("gst") { return None; }
+    let words = text.split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+    let padded = format!(" {words} ");
+    let matches = include_str!("gst-state-codes.tsv").lines().filter_map(|line| line.split_once('\t'))
+        .filter(|(_, name)| padded.contains(&format!(" {name} ")))
+        .map(|(code,name)| format!("{name}: {code}")).collect::<Vec<_>>();
+    if matches.is_empty() { return None; }
+    Some(format!("GST e-Invoice Master Codes: {}. These are two-digit state codes. A full GSTIN identifies a registered taxpayer and cannot be determined from a state alone.", matches.join(", ")))
+}
