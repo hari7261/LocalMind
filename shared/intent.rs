@@ -124,9 +124,8 @@ pub(crate) fn exact_field<'a>(question: &str, excerpts: impl Iterator<Item=&'a s
     if !["code", "identifier", "number", "date"].iter().any(|suffix| field.split_whitespace().last() == Some(*suffix)) {
         return None;
     }
-    let mut has_date_evidence = false;
+
     for excerpt in excerpts {
-        has_date_evidence |= excerpt.chars().any(|c| c.is_ascii_digit()) && excerpt.split(|c: char| !c.is_ascii_digit()).any(|n| n.len() == 4) || excerpt.split(|c: char| !c.is_alphabetic()).any(|w| matches!(w.to_ascii_lowercase().as_str(), "january" | "february" | "march" | "april" | "may" | "june" | "july" | "august" | "september" | "october" | "november" | "december" | "today" | "tomorrow" | "yesterday"));
         for line in excerpt.lines().flat_map(|line| line.split(". ")) {
             let normalized = line.to_lowercase();
             if normalized.contains(&format!("{field} is ")) || normalized.contains(&format!("{field}:")) {
@@ -134,7 +133,7 @@ pub(crate) fn exact_field<'a>(question: &str, excerpts: impl Iterator<Item=&'a s
             }
         }
     }
-    if field.ends_with("date") && !has_date_evidence {
+    if field.ends_with("date") {
         return Some("I could not verify that date from the retrieved excerpts.".to_owned());
     }
     None
