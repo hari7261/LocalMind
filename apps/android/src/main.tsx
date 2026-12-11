@@ -1,8 +1,7 @@
-import { ModelCatalog } from "./ModelCatalog";
 import { invoke } from "@tauri-apps/api/core";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowDown, ArrowUp, BookOpen, FileText, History, MessageCircle, PenLine, Plus, Settings2, Sparkles, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, FileText, History, MessageCircle, PenLine, Plus, Settings2, Square } from "lucide-react";
 import { Reply, StreamingReply } from "./reply";
 import "./styles.css";
 
@@ -233,7 +232,7 @@ function App() {
   return (
     <div className="shell">
       <header>
-        <div className="brand"><span className="brand-mark"><Sparkles size={20} /></span><div><h1>LocalMind</h1><span className="status"><i /> On-device</span></div></div>
+        <div className="brand"><div><h1>LocalMind</h1><span className="status"><i /> On-device</span></div></div>
         {page === "Chat" && <button disabled={running} onClick={() => newChat()}><Plus size={17} /> New chat</button>}
       </header>
       <main onScroll={event => {
@@ -249,8 +248,7 @@ function App() {
             <button disabled={running} onClick={() => void send("summary")}>Summary</button>
             <button disabled={running} onClick={() => setDocument(null)}>Clear</button></div>}
           {messages.length === 0 && !pending && <section className="welcome">
-            <span className="welcome-mark"><Sparkles size={27} /></span>
-            <h2>What would you like to work on?</h2>
+            <h2>New conversation</h2>
             <div className="suggestions">
               <button onClick={() => { setQuestion("Help me outline a book and draft the first section. My idea is "); composer.current?.focus(); }}><PenLine size={18} /> Start a draft</button>
               <button onClick={() => setPage("Library")}><FileText size={18} /> Open library</button>
@@ -304,7 +302,7 @@ function App() {
         </section>}
         {page === "Settings" && <section>
           <h2>Settings</h2>
-          <ModelCatalog disabled={running} />
+          <p>On-device model · Gemma 3 1B IT</p>
           <label className="setting">CPU threads <select aria-label="CPU threads" value={threads} disabled={running}
             onChange={e => { const value = Number(e.target.value); setThreads(value); localStorage.setItem("threads", String(value)); }}>
             {[1, 2, 3, 4].map(value => <option key={value}>{value}</option>)}
@@ -327,7 +325,7 @@ function App() {
         {(["Chat", "Library", "History", "Settings"] as const).map(item =>
           <button key={item} aria-current={item === page ? "page" : undefined} onClick={() => {
             setPage(item); setNotice("");
-          }}>{item}</button>)}
+          }}>{(()=>{const Icon=pages[item];return <Icon size={18} aria-hidden="true"/>;})()}{item}</button>)}
       </nav>
     </div>
   );

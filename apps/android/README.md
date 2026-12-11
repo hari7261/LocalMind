@@ -1,11 +1,11 @@
 # LocalMind for Android
 
-LocalMind bundles a quantized Qwen3 0.6B model with the APK. After installing the APK, open the app and send a message to prepare the model and generate a response locally. The first run needs roughly 357 MB of free app storage in addition to the installed APK. Generation uses the CPU. Internet access is used for user-initiated model downloads. Chat and document processing run locally. App backup is disabled.
+LocalMind bundles a quantized Gemma 3 1B IT model with the APK. After installing the APK, open the app and send a message to prepare the model and generate a response locally. The first run needs roughly 840 MB of free app storage in addition to the installed APK. Generation uses the CPU. Chat and document processing run locally. App backup is disabled.
 
 - **Chat** supports incremental responses, cancellation, and recent conversation context, formatted Markdown, and draft continuation. The engine automatically generates additional chunks for longer replies. Reopening an interrupted chat resumes its saved draft.
 - **Library** imports UTF-8 TXT, Markdown and CSV, PDF (with bundled Latin-script OCR for scanned pages), DOCX, and XLSX through Android's local file picker. The 32 MB input limit also applies after opening the selected URI. Search uses SQLite FTS5. Document questions retrieve up to three excerpts and link to their indexed sections. Whole-document summaries process ordered sections in groups before synthesis.
 - **History** saves conversations in the app's private SQLite database and supports deletion or explicit sharing through Android's share sheet.
-- **Settings** controls CPU threads and the generation chunk size and optional model downloads.
+- **Settings** controls CPU threads and the generation chunk size.
 
 The Android database is app-private and uses Android's storage sandbox. It does not use Windows' SQLCipher vault format. Embeddings, agent tools, workflows, schedules, graphs, and Windows backup compatibility are outside this Android implementation. Section numbers refer to indexed text chunks. They are independent of PDF page numbers.
 

@@ -1,3 +1,4 @@
+#include "../../../shared/gemma_prompt.h"
 #include <jni.h>
 #include <ggml.h>
 #include <llama.h>
@@ -61,7 +62,8 @@ std::string string_bytes(JNIEnv *env, jbyteArray input) {
 
 enum class GenerationEnd { finished, stopped, limit };
 
-GenerationEnd generate(Run &run, const char *path, const std::string &prompt, int threads, int limit, bool creative) {
+GenerationEnd generate(Run &run, const char *path, const std::string &input_prompt, int threads, int limit, bool creative) {
+    const auto prompt = gemma_prompt(input_prompt);
     std::lock_guard<std::mutex> lock(model_mutex);
     if (run.stopped()) {
         return GenerationEnd::stopped;
@@ -89,7 +91,7 @@ GenerationEnd generate(Run &run, const char *path, const std::string &prompt, in
             if (run.stopped()) {
                 return GenerationEnd::stopped;
             }
-            throw std::runtime_error("Unable to load the bundled Qwen model");
+            throw std::runtime_error("Unable to load the bundled Gemma model");
         }
     }
 
@@ -122,6 +124,8 @@ GenerationEnd generate(Run &run, const char *path, const std::string &prompt, in
     if (!batch || !sampler) {
         throw std::runtime_error("Unable to initialize text generation");
     }
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_dry(vocab, 0.8f, 1.75f, 5, 256, nullptr, 0));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128, 1.12f, 0.0f, 0.0f));
     if (creative) {
         llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(40));
         llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.85f, 1));

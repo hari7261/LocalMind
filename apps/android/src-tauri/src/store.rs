@@ -27,7 +27,7 @@ pub struct Document {
 pub struct Passage {
     name: String,
     section: i64,
-    text: String,
+    pub(crate) text: String,
 }
 
 impl Store {
@@ -139,7 +139,7 @@ pub fn start_turn_in(
                     .unwrap_or(&body);
                 draft[draft.ceil_char_boundary(draft.len().saturating_sub(3000))..].to_owned()
             } else {
-                body.chars().take(240).collect()
+                body.chars().take(if index < 2 { 1600 } else { 240 }).collect()
             };
             Message { role, body }
         })

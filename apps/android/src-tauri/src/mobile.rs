@@ -318,6 +318,20 @@ async fn ask(
                 "UPDATE conversations SET document=? WHERE id=?",
                 params![document, id],
             ))?;
+            let exact = match document {
+                None => crate::intent::state_code_answer(question).or_else(|| crate::intent::linear_prediction(question)),
+                Some(_) if !whole => crate::intent::exact_field(question, passages.iter().map(|p| p.text.as_str())),
+                _ => None,
+            };
+            if let Some(mut answer) = exact {
+                if !passages.is_empty() {
+                    answer.push_str(&format!("\n\nRetrieved excerpts\n{}", store::citations(&passages)));
+                }
+                sql(store::save_answer(&tx, id, &answer))?;
+                sql(tx.execute("UPDATE messages SET source_document=? WHERE id=?", params![document,tx.last_insert_rowid()]))?;
+                sql(tx.commit())?;
+                return Ok(Turn { id, stopped: false, hit_limit: false });
+            }
             let sections: Vec<String> = if whole && passages.len() > 3 {
                 passages.chunks(2).map(store::context).collect()
             } else {
@@ -438,27 +452,6 @@ async fn stop(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command]
-async fn catalog(app: AppHandle) -> Result<serde_json::Value> {
-    app.state::<Native>()
-        .0
-        .run_mobile_plugin_async("catalog", ())
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn manage_pack(app: AppHandle, id: String, action: String) -> Result<serde_json::Value> {
-    app.state::<Native>()
-        .0
-        .run_mobile_plugin_async(
-            "managePack",
-            serde_json::json!({ "id": id, "action": action }),
-        )
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 async fn share_chat(app: AppHandle, id: i64) -> Result<()> {
     let transcript = {
         let store = app.state::<Store>();
@@ -509,8 +502,6 @@ pub fn run() {
             progress,
             stop,
             share_chat,
-            catalog,
-            manage_pack,
         ])
         .run(tauri::generate_context!())
         .expect("LocalMind Android failed to start");
