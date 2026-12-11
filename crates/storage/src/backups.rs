@@ -20,7 +20,7 @@ impl Store{
   let src=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY)?;
   let version:i64=src.pragma_query_value(None,"user_version",|r|r.get(0))?;
   let current:i64=self.0.pragma_query_value(None,"user_version",|r|r.get(0))?;
-  if version!=current{return Err(Error::Invalid("Backup must match current schema version"))}
+  if version!=current && !(version==6 && current==7){return Err(Error::Invalid("Backup must match current schema version"))}
   drop(src);
   self.restore_rows(path)?;
   self.interrupt_runs()?;
@@ -32,7 +32,7 @@ impl Store{
   let integrity:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0))?;
   if integrity!="ok"{return Err(Error::Invalid("Backup integrity check failed"))}
   let version:i64=c.pragma_query_value(None,"user_version",|r|r.get(0))?;
-  if !(1..=6).contains(&version){return Err(Error::Invalid("Unsupported backup schema"))}
+  if !(1..=7).contains(&version){return Err(Error::Invalid("Unsupported backup schema"))}
   Ok(())
  }
 }

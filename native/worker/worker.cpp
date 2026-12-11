@@ -53,17 +53,22 @@ bool generate(llama_model* model,const std::string& prompt,int threads){
  auto sp=llama_sampler_chain_default_params();
  std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(sp),llama_sampler_free);
  if(!sampler)return error("Cannot allocate sampler");
- llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
+ if(prompt.find("User-selected task: Creative writing.")!=std::string::npos){
+  llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_k(40));
+  llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_p(0.85f,1));
+  llama_sampler_chain_add(sampler.get(),llama_sampler_init_temp(0.65f));
+  llama_sampler_chain_add(sampler.get(),llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+ }else{llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());}
  for(uint32_t i=0;i<MAX_NEW;++i){
   const auto token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
-  if(llama_vocab_is_eog(vocab,token))break;
+  if(llama_vocab_is_eog(vocab,token))return emit(2,nullptr,0);
   std::array<char,4096> piece{};
   const int n=llama_token_to_piece(vocab,token,piece.data(),piece.size(),0,false);
   if(n<0||size_t(n)>piece.size())return error("Token output exceeds limit");
   if(n>0&&!emit(1,piece.data(),n))return false;
   if(i+1<MAX_NEW&&!decode(&token,1,count+static_cast<llama_pos>(i)))return error("Generation decode failed");
  }
- return emit(2,nullptr,0);
+ return emit(5,nullptr,0);
 }
 #ifdef _WIN32
 bool lockdown(){

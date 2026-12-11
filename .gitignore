@@ -18,3 +18,12 @@ apps/desktop/src-tauri/native/Qwen3-NOTICE.txt
 
 apps/desktop/src-tauri/native/BGE-LICENSE.txt
 apps/desktop/src-tauri/native/BGE-NOTICE.txt
+
+# Android build outputs and developer SDK settings
+/apps/android/src-tauri/target/
+/apps/android/src-tauri/gen/android/.gradle/
+/apps/android/src-tauri/gen/android/.kotlin/
+/apps/android/src-tauri/gen/android/**/build/
+/apps/android/src-tauri/gen/android/local.properties
+/apps/android/src-tauri/gen/android/app/src/main/assets/models/
+/apps/android/src-tauri/gen/android/app/src/main/jniLibs/

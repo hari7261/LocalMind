@@ -1,0 +1,41 @@
+name: Publish verified LocalMind release candidate
+on:
+  push:
+    tags: ['v*-rc.*']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify candidate version and completed regressions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/check-version.py
+          version=$(cat VERSION)
+          [[ "$GITHUB_REF_NAME" == "v$version-rc."* ]]
+          mkdir -p release-files
+          for workflow in ci installed-desktop android offline-package release-audit; do
+            run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs" -f head_sha="$GITHUB_SHA" -f branch=validation/localmind-0.3 --jq '[.workflow_runs[] | select(.event=="push" or .event=="workflow_dispatch")] | first | select(.conclusion=="success") | .id')
+            [[ "$run" =~ ^[0-9]+$ ]] || { echo "Missing successful $workflow run for $GITHUB_SHA"; exit 1; }
+            case "$workflow" in
+              android) gh run download "$run" -n localmind-android-arm64 -D release-files ;;
+              installed-desktop) gh run download "$run" -n installed-offline-test-package -D release-files ;;
+            esac
+          done
+          cd release-files
+          sha256sum -c SHA256SUMS.txt
+          shopt -s nullglob
+          installers=(*.exe)
+          [[ ${#installers[@]} == 1 && -s LocalMind-arm64-v8a.apk ]]
+          sha256sum LocalMind-arm64-v8a.apk "${installers[0]}" > SHA256SUMS.txt
+      - name: Publish both verified installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "LocalMind $GITHUB_REF_NAME" --notes-file docs/RELEASE-CANDIDATE.md release-files/*
