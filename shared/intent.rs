@@ -124,13 +124,18 @@ pub(crate) fn exact_field<'a>(question: &str, excerpts: impl Iterator<Item=&'a s
     if !["code", "identifier", "number", "date"].iter().any(|suffix| field.split_whitespace().last() == Some(*suffix)) {
         return None;
     }
+    let mut has_date_evidence = false;
     for excerpt in excerpts {
+        has_date_evidence |= excerpt.chars().any(|c| c.is_ascii_digit()) && excerpt.split(|c: char| !c.is_ascii_digit()).any(|n| n.len() == 4) || excerpt.split(|c: char| !c.is_alphabetic()).any(|w| matches!(w.to_ascii_lowercase().as_str(), "january" | "february" | "march" | "april" | "may" | "june" | "july" | "august" | "september" | "october" | "november" | "december" | "today" | "tomorrow" | "yesterday"));
         for line in excerpt.lines().flat_map(|line| line.split(". ")) {
             let normalized = line.to_lowercase();
             if normalized.contains(&format!("{field} is ")) || normalized.contains(&format!("{field}:")) {
                 return Some(line.trim().to_owned());
             }
         }
+    }
+    if field.ends_with("date") && !has_date_evidence {
+        return Some("I could not verify that date from the retrieved excerpts.".to_owned());
     }
     None
 }
@@ -142,4 +147,16 @@ pub(crate) fn state_code_answer(question: &str) -> Option<String> {
     let code = include_str!("gst-state-codes.tsv").lines().filter_map(|line| line.split_once('\t'))
         .find(|(_, name)| *name == state)?.0;
     Some(format!("The GST state code for {state} is **{code}**. A full GSTIN identifies a registered taxpayer."))
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    #[test]
+    fn extract_only_the_supported_field() {
+        let excerpt = "The vault code is ORCHID-742. This note contains no delivery information.";
+        assert_eq!(exact_field("What is the vault code?", [excerpt].iter().copied()).unwrap(), "The vault code is ORCHID-742");
+        assert!(exact_field("What is the shipment date?", [excerpt].iter().copied()).unwrap().contains("could not verify"));
+        assert_eq!(exact_field("Summarize this", [excerpt].iter().copied()), None);
+    }
 }
