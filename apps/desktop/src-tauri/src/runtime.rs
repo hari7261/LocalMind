@@ -97,10 +97,11 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
  .replace("<|im_start|>system\n", "<start_of_turn>user\n").replacen("<|im_end|>\n<|im_start|>user\n","\n\n",1)
  .replace("<|im_start|>assistant\n","<start_of_turn>model\n").replace("<|im_start|>user\n","<start_of_turn>user\n")
  .replace("<|im_end|>","<end_of_turn>").replace(" /no_think","");
- temp.write_all(formatted.as_bytes()).map_err(|_|"Cannot write prompt")?;temp.flush().map_err(|_|"Cannot flush prompt")?;
+ // llama-completion removes one trailing newline when reading -f. Preserve the Gemma model-turn delimiter.
+ writeln!(temp, "{formatted}").map_err(|_|"Cannot write prompt")?;temp.flush().map_err(|_|"Cannot flush prompt")?;
  let threads=std::thread::available_parallelism().map(|n|n.get().saturating_sub(1).clamp(1,4)).unwrap_or(1).to_string();
  let mut cmd=Command::new(binary);
- cmd.args(["-m",&model.path,"-f"]).arg(temp.path()).args(["-c","4096","-n","384","-t",&threads,"-ngl","0","--no-conversation","--no-display-prompt","--temp","0.2","--no-warmup"]);
+ cmd.args(["-m",&model.path,"-f"]).arg(temp.path()).args(["-c","4096","-n","384","-t",&threads,"-ngl","0","--no-conversation","--no-display-prompt","--temp","0","--no-warmup"]);
  cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
  let mut child=crate::process_guard::Guard::spawn(&mut cmd,crate::process_guard::inference_budget()?)?;
@@ -142,7 +143,7 @@ fn generate_binary(binary:&Path,model:&Model,prompt_text:&str,flag:&AtomicBool,s
   if tail.is_empty(){error}else{format!("{error}: {}",String::from_utf8_lossy(&tail).trim())}
  })?;
  if bytes.len()>=128*1024{return Err("Output limit exceeded".into())}
- let answer=String::from_utf8_lossy(&bytes).trim().trim_end_matches("<|im_end|>").trim().to_owned();
+ let answer=String::from_utf8_lossy(&bytes).trim().trim_end_matches("[end of text]").trim_end_matches("<|im_end|>").trim().to_owned();
  if answer.is_empty()||answer.chars().count()>16000{return Err("Model returned empty or oversized output".into())}
  Ok(answer)
 }
