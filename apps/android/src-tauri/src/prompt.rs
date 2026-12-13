@@ -52,7 +52,11 @@ pub(crate) fn chat_prompt(history: &[Message], question: &str, sources: &str) ->
         if let Some(reference) = crate::intent::gst_reference(question) {
             turn(&mut prompt, "user", &format!("{reference}\nQuestion: {question}"));
         } else {
-            turn(&mut prompt, "user", question);
+            if crate::intent::creative_request(question) && crate::intent::requested_words(question) == 0 && question.to_lowercase().contains("story") {
+                turn(&mut prompt, "user", &format!("{question}\nWrite the story directly, with a clear ending. Unless the request specifies a length, keep it short."));
+            } else {
+                turn(&mut prompt, "user", question);
+            }
         }
     } else {
         turn(&mut prompt, "user", &format!(
