@@ -44,8 +44,21 @@ async function ask(page, question) {
   await button(page, "Send").click();
 }
 
-async function answer(page, timeout = 270_000) {
-  await button(page, "Send").waitFor({ timeout });
+async function answer(page, timeout = 900_000) {
+  // Software-emulated CPU decoding can take minutes. Distinguish a stalled reply
+  // from one that is still streaming, while bounding the total test duration.
+  const deadline = Date.now() + timeout;
+  let lastChange = Date.now();
+  let previous = "";
+  const send = button(page, "Send");
+  while (!await send.isVisible()) {
+    const current = await page.locator(".assistant[aria-busy=true]").allTextContents();
+    const text = current.join("");
+    if (text !== previous) { previous = text; lastChange = Date.now(); }
+    assert.ok(Date.now() < deadline, "Generation exceeded its overall time budget");
+    assert.ok(Date.now() - lastChange < 180_000, "Generation stopped making visible progress");
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
   const error = await page.getByRole("alert").allTextContents();
   assert.deepEqual(error, [], "LocalMind reported an inference error");
   return page.locator(".messages article.assistant").last().innerText();
@@ -113,12 +126,15 @@ try {
   const replies = page.locator(".messages article.assistant");
   const before = await replies.count();
   await ask(page, "Write a 90 word letter thanking a colleague for their help.");
-  const letter = await answer(page, 720_000);
+  const letter = await answer(page);
   assert.doesNotMatch(letter, /Draft incomplete|Generation stopped/);
   assert.ok((await replies.last().locator(".reply").innerText()).trim().split(/\s+/).length >= 90, "Letter ended early");
   assert.equal(await replies.count(), before + 1);
   assert.equal(await button(page, "Continue writing").count(), 0);
   console.log("Automatic multi-slice writing passed");
+  await button(page, "Settings").click();
+  await page.getByRole("combobox", { name: "Generation chunk size" }).selectOption("768");
+  await button(page, "Chat").click();
 
   const oldPid = shell("pidof", appId).trim();
   const closed = page.waitForEvent("close", { timeout: 20_000 });
